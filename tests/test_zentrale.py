@@ -423,6 +423,28 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.anfrage(f"/api/apps/{app_id}/stoppen", {})[0], 200)
         self.assertFalse(prozesse.port_belegt(app_port))
 
+        # „Alle stoppen“
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/starten", {})[0], 200)
+        self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["laufend"], 1)
+        status, inhalt = self.anfrage("/api/alle-stoppen", {})
+        self.assertEqual((status, json.loads(inhalt)["gestoppt"]), (200, 1))
+        self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["laufend"], 0)
+
+    def test_beenden_und_hinweis_auf_alte_apps(self):
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.zentrale.prozesse.uebernommen = ["gibt-es-nicht"]
+        daten = json.loads(self.anfrage("/api/verwaltung")[1])
+        self.assertEqual(daten["uebernommen"], [])  # nur Apps, die es gibt und die laufen
+        self.assertEqual(self.anfrage("/api/uebernommen-ok", {})[0], 200)
+        self.assertEqual(self.zentrale.prozesse.uebernommen, [])
+        # Ohne starten.py lässt sich die Zentrale nicht beenden
+        self.assertEqual(self.anfrage("/api/beenden", {})[0], 400)
+        ausgeloest = []
+        self.zentrale.beenden_ausloesen = lambda: ausgeloest.append(True)
+        self.assertEqual(self.anfrage("/api/beenden", {})[0], 200)
+        self.assertEqual(ausgeloest, [True])
+
+
     def test_statische_app_und_pfade(self):
         ordner = os.path.join(self.tmp, "html")
         os.makedirs(ordner)
@@ -433,6 +455,61 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.anfrage("/apps/html/start.html"), (200, b"Seite"))
         self.assertEqual(self.anfrage("/apps/html/../../etc/passwd")[0], 404)
         self.assertEqual(self.anfrage("/apps/html/%2e%2e/%2e%2e/etc/passwd")[0], 404)
+
+HELFER = '''
+import json, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from zentrale.mitbeenden import Mitbeenden, WINDOWS
+liste = sys.argv[2]
+mitbeenden = Mitbeenden().einrichten(liste)
+art = {"creationflags": 0x00000200} if WINDOWS else {"start_new_session": True}
+app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **art)
+mitbeenden.aufnehmen(app.pid)
+with open(liste, "w") as datei:
+    json.dump({"test": {"pid": app.pid, "port": 1, "seit": 0}}, datei)
+print(app.pid, mitbeenden.aktiv, flush=True)
+time.sleep(60)
+'''
+
+
+class MitbeendenTest(unittest.TestCase):
+    """Die Zentrale wird hart beendet: Ihre Apps müssen trotzdem enden."""
+
+    def test_apps_enden_mit_der_zentrale(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        helfer = os.path.join(tmp, "helfer.py")
+        with open(helfer, "w", encoding="utf-8") as datei:
+            datei.write(HELFER)
+        zentrale = subprocess.Popen([sys.executable, helfer, BASIS, os.path.join(tmp, "liste.json")],
+                                    stdout=subprocess.PIPE, text=True)
+        pid, aktiv = zentrale.stdout.readline().split()
+        pid = int(pid)
+        self.assertEqual(aktiv, "True")
+        self.assertTrue(prozesse.pid_lebt(pid))
+        zentrale.kill()  # wie ein Absturz: die Zentrale kann nichts mehr aufräumen
+        zentrale.wait()
+        zentrale.stdout.close()
+        for _ in range(100):
+            if not prozesse.pid_lebt(pid):
+                break
+            time.sleep(0.1)
+        self.assertFalse(prozesse.pid_lebt(pid), "Die App läuft nach dem Ende der Zentrale weiter.")
+
+    def test_normales_ende_laesst_nichts_stehen(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("Wächter gibt es nur auf Mac und Linux")
+        from zentrale import mitbeenden, waechter
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        liste = os.path.join(tmp, "liste.json")
+        with open(liste, "w") as datei:
+            json.dump({}, datei)
+        m = mitbeenden.Mitbeenden().einrichten(liste)
+        self.assertTrue(m.aktiv)
+        m.beenden()
+        self.assertFalse(m.aktiv)
+        self.assertEqual(waechter.stoppen(os.path.join(tmp, "fehlt.json")), [])
 
 
 if __name__ == "__main__":

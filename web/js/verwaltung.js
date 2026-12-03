@@ -180,6 +180,12 @@
 
   function zeichnen() {
     $('adresse').textContent = stand.zentrale.adresse;
+    const alte = stand.uebernommen || [];
+    $('uebernommen-band').classList.toggle('versteckt', !alte.length);
+    $('uebernommen-text').textContent = alte.length === 1
+      ? `„${alte[0]}“ lief noch von einer früheren Sitzung der Zentrale und wurde übernommen.`
+      : `${alte.map((n) => `„${n}“`).join(', ')} liefen noch von einer früheren Sitzung der Zentrale und wurden übernommen.`;
+    $('alle-stoppen-knopf').disabled = !stand.laufend;
     const liste = $('apps');
     const offen = document.activeElement && liste.contains(document.activeElement)
       ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
@@ -225,6 +231,29 @@
   async function entfernen(app) {
     if (!confirm(`„${app.name}“ aus der Zentrale entfernen? Der Ordner auf dem Rechner bleibt erhalten.`)) return;
     aktion(app, 'entfernen', 'Entfernt.');
+  }
+
+  async function alleStoppen() {
+    const n = stand ? stand.laufend : 0;
+    if (!n) { toast('Es läuft gerade keine App.'); return; }
+    if (!confirm(n === 1 ? 'Die laufende App stoppen?' : `Alle ${n} laufenden Apps stoppen?`)) return;
+    try {
+      const antwort = await api('/api/alle-stoppen', {});
+      toast(antwort.gestoppt === 1 ? '1 App gestoppt.' : `${antwort.gestoppt} Apps gestoppt.`);
+    } catch (e) { toast(e.message); }
+    laden();
+  }
+
+  async function zentraleBeenden() {
+    if (!confirm('Alle Apps stoppen und die Zentrale beenden?\n\nDanach ist die Startseite für die Klasse nicht mehr erreichbar. '
+      + 'Zum Neustart die Startdatei wieder öffnen.')) return;
+    try { await api('/api/beenden', {}); } catch (e) { toast(e.message); return; }
+    clearInterval(takt);
+    document.body.replaceChildren(Object.assign(document.createElement('main'), {
+      className: 'beendet',
+      innerHTML: '<h1>Die Zentrale ist beendet.</h1><p>Alle Apps sind gestoppt. Du kannst dieses Fenster schließen.</p>'
+        + '<p class="leise">Zum Neustart die Startdatei der Zentrale wieder öffnen.</p>',
+    }));
   }
 
   // ---------- Einstellungen ----------
@@ -409,6 +438,13 @@
   });
 
   $('neu-knopf').addEventListener('click', () => oeffneEigene(null));
+  $('alle-stoppen-knopf').addEventListener('click', alleStoppen);
+  $('beenden-knopf').addEventListener('click', zentraleBeenden);
+  $('uebernommen-stoppen').addEventListener('click', alleStoppen);
+  $('uebernommen-ok').addEventListener('click', async () => {
+    try { await api('/api/uebernommen-ok', {}); } catch (e) { toast(e.message); }
+    laden();
+  });
   $('updates-knopf').addEventListener('click', async () => {
     try { await api('/api/versionen', {}); toast('Frage GitHub nach neuen Versionen …'); } catch (e) { toast(e.message); }
     setTimeout(laden, 2500);
@@ -428,5 +464,5 @@
   }
 
   laden();
-  setInterval(() => { if (!document.hidden) laden(); }, 3000);
+  const takt = setInterval(() => { if (!document.hidden) laden(); }, 3000);
 })();

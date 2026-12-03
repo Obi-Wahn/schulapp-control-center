@@ -22,6 +22,7 @@ BASIS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASIS)
 
 from zentrale import server  # noqa: E402
+from zentrale.mitbeenden import Mitbeenden  # noqa: E402
 
 
 def main(argumente=None):
@@ -51,6 +52,10 @@ def main(argumente=None):
     print(f"  Verwaltung (nur an diesem PC):     http://localhost:{port}/verwaltung")
     print("  Dieses Fenster während des Unterrichts offen lassen. Beenden mit Strg+C.")
     print()
+    # Zweite Sicherung: Apps enden auch, wenn die Zentrale abstürzt oder das Fenster zugeht
+    mitbeenden = Mitbeenden().einrichten(zentrale.prozesse.liste_pfad)
+    zentrale.prozesse.mitbeenden_einrichten(mitbeenden)
+    zentrale.beenden_ausloesen = lambda: threading.Thread(target=httpd.shutdown, daemon=True).start()
     zentrale.mitstarten()
     zentrale.versionen_pruefen(frisch=False)
     def beenden(*_):
@@ -64,11 +69,14 @@ def main(argumente=None):
         threading.Timer(0.8, webbrowser.open, [f"http://localhost:{port}/verwaltung"]).start()
     try:
         httpd.serve_forever()
+        print("\n  Die Zentrale wurde über die Verwaltung beendet.")
     except KeyboardInterrupt:
         print("\n  Beende die Zentrale und alle von ihr gestarteten Apps …")
     finally:
         zentrale.prozesse.alle_stoppen()
+        mitbeenden.beenden()
         httpd.server_close()
+        print("  Alle Apps sind gestoppt. Dieses Fenster kann geschlossen werden.\n")
 
 
 if __name__ == "__main__":

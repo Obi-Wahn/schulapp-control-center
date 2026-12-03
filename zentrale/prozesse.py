@@ -149,7 +149,15 @@ class Prozesse:
         self.sperre = threading.RLock()
         os.makedirs(log_ordner, exist_ok=True)
         self.liste_pfad = os.path.join(log_ordner, "laufende-apps.json")
+        self.mitbeenden = None  # siehe mitbeenden.py, setzt starten.py
+        self.uebernommen = []   # Apps, die noch aus einer früheren Sitzung liefen
         self._uebernehmen()
+
+    def mitbeenden_einrichten(self, mitbeenden):
+        """Ab jetzt enden alle Apps mit der Zentrale, auch bei Absturz (siehe mitbeenden.py)."""
+        self.mitbeenden = mitbeenden
+        for eintrag in self.laufend.values():
+            mitbeenden.aufnehmen(eintrag["prozess"].pid)
 
     def _uebernehmen(self):
         try:
@@ -170,6 +178,7 @@ class Prozesse:
                 log.flush()
                 self.laufend[app_id] = {"prozess": _Uebernommen(pid), "log": log,
                                         "seit": eintrag.get("seit", time.time()), "port": port}
+                self.uebernommen.append(app_id)
         self._merken()
 
     def _merken(self):
@@ -262,6 +271,8 @@ class Prozesse:
             except OSError as fehler:
                 log.close()
                 raise ValueError(f"Start fehlgeschlagen: {fehler}") from None
+            if self.mitbeenden:
+                self.mitbeenden.aufnehmen(prozess.pid)
             self.laufend[app["id"]] = {"prozess": prozess, "log": log, "seit": time.time(),
                                        "port": port}
             self._merken()
@@ -277,19 +288,29 @@ class Prozesse:
     def stoppen(self, app_id, warten=6):
         with self.sperre:
             eintrag = self.laufend.get(app_id)
-            if not eintrag:
+            if not eintrag or eintrag.get("stoppt"):
                 return
-            prozess = eintrag["prozess"]
-            if prozess.poll() is None:
-                _beenden(prozess, warten)
+            eintrag["stoppt"] = True
+        # Ohne Sperre warten, damit „Alle stoppen“ die Apps gleichzeitig beenden kann
+        prozess = eintrag["prozess"]
+        if prozess.poll() is None:
+            _beenden(prozess, warten)
+        with self.sperre:
             eintrag["log"].write(f"\n[Zentrale] {time.strftime('%d.%m.%Y %H:%M:%S')} gestoppt.\n")
             eintrag["log"].close()
-            del self.laufend[app_id]
+            if self.laufend.get(app_id) is eintrag:
+                del self.laufend[app_id]
             self._merken()
 
     def alle_stoppen(self):
-        for app_id in list(self.laufend):
-            self.stoppen(app_id)
+        """Stoppt alle Apps gleichzeitig, damit es nicht pro App einige Sekunden dauert."""
+        faeden = [threading.Thread(target=self.stoppen, args=(app_id,)) for app_id in list(self.laufend)]
+        for faden in faeden:
+            faden.start()
+        for faden in faeden:
+            faden.join()
+        self.uebernommen = []
+        return len(faeden)
 
     def zustand(self, app, port):
         """„läuft“, „startet“, „extern“, „beendet“ (mit Code) oder „gestoppt“."""
