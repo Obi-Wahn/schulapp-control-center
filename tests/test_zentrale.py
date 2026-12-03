@@ -299,6 +299,10 @@ class PasswoerterTest(unittest.TestCase):
                                         neues_passwort="Sonne4711")
 
     def test_neues_passwort_ueber_die_umgebung(self):
+        # Am Mac ruft die Zentrale vor dem Start xattr auf; das gehört nicht zu diesem Test
+        patcher = mock.patch.object(prozesse, "_quarantaene_entfernen")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         app = self.zentrale.app("netzwerkstatt")
         befehl = self.zentrale.prozesse.befehl(app, self.ordner, self.zentrale.konfig, 8085)
         self.assertNotIn("Sonne4711", befehl)
