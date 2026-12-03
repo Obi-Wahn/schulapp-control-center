@@ -14,7 +14,7 @@ from http import cookies
 
 from . import aktualisieren, einstellungen, konfig as konfig_modul
 from .konto import Konto
-from .prozesse import Prozesse
+from .prozesse import VERDECKT, Prozesse
 
 COOKIE = "zentrale_sitzung"
 THEMEN = ("wald", "ozean", "sonne", "beere", "kirsche", "schiefer", "kontrast")
@@ -154,6 +154,7 @@ class Zentrale:
                 "version": self.versionen.get(app["id"]),
                 "auftrag": self.auftraege.get(app["id"]),
                 "hat_einstellungen": bool(app.get("felder")) or app["eigene"],
+                "hat_passwort": bool(app.get("passwort_datei")),
                 "kann_aktualisieren": bool(app.get("repo") and app.get("update")),
             }
             if installiert:
@@ -352,6 +353,22 @@ class Zentrale:
     def alle_stoppen(self):
         return self.prozesse.alle_stoppen()
 
+    def app_passwort(self, app_id):
+        """Das Passwort, das die App selbst gespeichert hat (z. B. Lehrer-Passwort der NetzWerkstatt)."""
+        app = self.app(app_id)
+        ort = app.get("passwort_datei")
+        ordner = self.ordner(app)
+        if not ort or not ordner:
+            raise LookupError("Für diese App kennt die Zentrale kein Passwort.")
+        try:
+            with open(os.path.join(ordner, ort[0]), encoding="utf-8") as datei:
+                wert = json.load(datei).get(ort[1])
+        except (OSError, ValueError, AttributeError):
+            wert = None
+        if not wert:
+            raise LookupError("Das Passwort entsteht beim ersten Start der App. Bitte einmal starten.")
+        return wert
+
     def beenden(self):
         """„Zentrale beenden“: erst alle Apps stoppen, dann den Webserver anhalten."""
         if not self.beenden_ausloesen:
@@ -534,11 +551,16 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         try:
             if pfad == "/api/verwaltung":
                 return self.senden(200, z.uebersicht(self.host))
-            m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll)$", pfad)
+            m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll|protokoll-offen|passwort)$", pfad)
             if m:
-                if m.group(2) == "protokoll":
+                if m.group(2) in ("protokoll", "protokoll-offen"):
                     z.app(m.group(1))
-                    return self.senden(200, {"text": z.prozesse.log_ende(m.group(1), 200)})
+                    offen = m.group(2) == "protokoll-offen"
+                    text = z.prozesse.log_ende(m.group(1), 200, offen=offen)
+                    verdeckt = not offen and VERDECKT in text
+                    return self.senden(200, {"text": text, "verdeckt": verdeckt})
+                if m.group(2) == "passwort":
+                    return self.senden(200, {"passwort": z.app_passwort(m.group(1))})
                 return self.senden(200, z.einstellungen_lesen(m.group(1)))
         except LookupError as fehler:
             return self.fehler(404, str(fehler))

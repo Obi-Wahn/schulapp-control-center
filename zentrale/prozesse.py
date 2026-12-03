@@ -9,6 +9,7 @@ zu sehen.
 
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -114,6 +115,24 @@ def pid_lebt(pid):
     except PermissionError:
         return True
     return True
+
+
+# Passwörter im Protokoll verdecken: Das Protokoll ist schnell einmal am Beamer zu sehen.
+# Nur Zeilen der Form „…Passwort: wert“ bzw. „PASSWORD=wert“ mit genau einem Wert danach,
+# damit Sätze wie „Passwort gespeichert (nur als Hash)“ lesbar bleiben.
+VERDECKT = "••••••"
+_GEHEIM = r"(?:pass(?:wor[dt])?|kennwort|secret|geheim|token|api[_-]?key)"
+_MUSTER = [
+    re.compile(r"(?im)^(.*?" + _GEHEIM + r"[\w-]*\s*[:=]\s*)(\S+)(\s*)$"),
+    re.compile(r"(?i)([#?&]token=)[^\s&#]+"),
+    re.compile(r"(?i)((?:^|\s)--?(?:passwor[dt]|password|token)[=\s]+)(\S+)"),
+]
+
+
+def verdecken(text):
+    for muster in _MUSTER:
+        text = muster.sub(lambda m: m.group(1) + VERDECKT + (m.group(3) if m.lastindex >= 3 else ""), text)
+    return text
 
 
 class _Uebernommen:
@@ -254,6 +273,11 @@ class Prozesse:
                                  "der Zentrale, oder nutzt eine andere App denselben Port?")
             befehl = self.befehl(app, ordner, konfig, port)
             umgebung = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+            werte = konfig.app_werte(app["id"])
+            for feld in app.get("felder", []):
+                wert = werte.get(feld["ort"][1]) if feld.get("umgebung") else None
+                if wert:
+                    umgebung[feld["umgebung"]] = str(wert)
             log = open(self.log_pfad(app["id"]), "w", encoding="utf-8", errors="replace")
             log.write(f"[Zentrale] {time.strftime('%d.%m.%Y %H:%M:%S')} gestartet: "
                       f"{' '.join(shlex.quote(t) for t in befehl)}\n")
@@ -326,7 +350,12 @@ class Prozesse:
             return {"zustand": "extern"}
         return {"zustand": "gestoppt"}
 
-    def log_ende(self, app_id, zeilen=60):
+    def log_ende(self, app_id, zeilen=60, offen=False):
+        """Die letzten Zeilen des Protokolls. Passwörter sind verdeckt, außer mit offen=True."""
+        text = self._log_lesen(app_id, zeilen)
+        return text if offen else verdecken(text)
+
+    def _log_lesen(self, app_id, zeilen):
         try:
             with open(self.log_pfad(app_id), encoding="utf-8", errors="replace") as datei:
                 return "".join(datei.readlines()[-zeilen:])

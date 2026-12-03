@@ -123,6 +123,7 @@
         title: app.admin_hinweis || 'Admin-Bereich der App in einem neuen Tab öffnen', text: '🔑 Admin-Bereich ↗',
       }));
     }
+    if (app.installiert && app.hat_passwort) knoepfe.append(knopf('🔑 Lehrer-Passwort', oeffnePasswort));
     if (app.installiert && app.kann_aktualisieren) {
       const hatNeues = app.version && app.version.aktuell === false;
       knoepfe.append(knopf('⟳ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
@@ -321,9 +322,13 @@
 
   // ---------- Protokoll ----------
 
+  let protokollOffen = false;
+
   async function protokollLaden() {
     try {
-      const daten = await api(`/api/apps/${protokollApp.id}/protokoll`);
+      const daten = await api(`/api/apps/${protokollApp.id}/${protokollOffen ? 'protokoll-offen' : 'protokoll'}`);
+      $('protokoll-zeigen').classList.toggle('versteckt', !daten.verdeckt && !protokollOffen);
+      $('protokoll-zeigen').textContent = protokollOffen ? 'Passwörter verdecken' : 'Passwörter zeigen';
       const pre = $('protokoll-text');
       pre.textContent = daten.text || 'Noch keine Ausgaben. Die App wurde noch nicht über die Zentrale gestartet.';
       pre.scrollTop = pre.scrollHeight;
@@ -332,12 +337,37 @@
 
   function oeffneProtokoll(app) {
     protokollApp = app;
+    protokollOffen = false;
+    $('protokoll-zeigen').classList.add('versteckt');
     $('protokoll-titel').textContent = `Protokoll: ${app.name}`;
     $('protokoll-text').textContent = '…';
     $('protokoll-dialog').showModal();
     protokollLaden();
   }
   $('protokoll-neu').addEventListener('click', protokollLaden);
+  $('protokoll-zeigen').addEventListener('click', () => { protokollOffen = !protokollOffen; protokollLaden(); });
+
+  // ---------- Passwort einer App (erst auf Klick zeigen) ----------
+
+  let passwortApp = null;
+  function oeffnePasswort(app) {
+    passwortApp = app;
+    $('passwort-titel').textContent = `Lehrer-Passwort: ${app.name}`;
+    $('passwort-text').textContent = '••••••';
+    $('passwort-zeigen').textContent = 'Zeigen';
+    $('passwort-dialog').showModal();
+  }
+  $('passwort-zeigen').addEventListener('click', async () => {
+    const text = $('passwort-text');
+    if ($('passwort-zeigen').textContent === 'Verbergen') {
+      text.textContent = '••••••'; $('passwort-zeigen').textContent = 'Zeigen'; return;
+    }
+    try {
+      const daten = await api(`/api/apps/${passwortApp.id}/passwort`);
+      text.textContent = daten.passwort; $('passwort-zeigen').textContent = 'Verbergen';
+    } catch (e) { toast(e.message); }
+  });
+  $('passwort-dialog').addEventListener('close', () => { $('passwort-text').textContent = '••••••'; });
 
   // ---------- Eigene Apps ----------
 

@@ -92,9 +92,10 @@ Je App gibt es:
 - **Aktualisieren:** holt den neuesten Stand. Läuft die App, stoppt die Zentrale sie dafür und startet sie danach wieder.
   - Mit git geholte Apps: `git pull --ff-only`.
   - Als ZIP geholte Apps: Die Zentrale lädt den neuesten Stand (Hauptzweig, beim Coding-Wettbewerb das neueste Release, bei der NetzWerkstatt das Release-Paket für dieses System) und kopiert die Dateien in den Ordner. Daten und Einstellungsdateien der App werden dabei nie überschrieben, und es wird nichts gelöscht.
-- **Einstellungen:** Port, Name, Passwörter usw. Die Zentrale schreibt sie in die Datei, die die App selbst liest (`einstellungen.ini`, `.env`, `einstellungen.txt`). Bei der NetzWerkstatt gibt sie Port, Raumcode und ein neues Lehrer-Passwort beim Start mit.
-- **🔑 Admin-Bereich:** öffnet die Lehrkraft-Seite der App in einem neuen Tab: `/admin` beim Coding-Wettbewerb (mit Admin-Passwort), `/lehrer` bei der NetzWerkstatt und `/lehrkraft` bei der Zeitstrahl-Werkstatt (an diesem PC jeweils ohne Passwort), bei den Scratch-Anleitungen die Seite zum Markieren. Bei selbst ergänzten Apps lässt sich die Admin-Seite eintragen.
-- **Protokoll:** was die App ausgibt, z. B. Raumcode und Lehrer-Passwort der NetzWerkstatt oder Fehlermeldungen.
+- **Einstellungen:** Port, Name, Passwörter usw. Die Zentrale schreibt sie in die Datei, die die App selbst liest (`einstellungen.ini`, `.env`, `einstellungen.txt`). Bei der NetzWerkstatt gibt sie Port und Raumcode beim Start mit, ein neues Lehrer-Passwort über eine Umgebungsvariable, damit es nicht in der Prozessliste des Rechners steht.
+- **🔑 Admin-Bereich:** öffnet die Lehrkraft-Seite der App in einem neuen Tab: `/admin` beim Coding-Wettbewerb (mit Admin-Passwort), `/lehrer` bei der NetzWerkstatt (mit dem Lehrer-Passwort) und `/lehrkraft` bei der Zeitstrahl-Werkstatt (an diesem PC ohne Passwort), bei den Scratch-Anleitungen die Seite zum Markieren. Bei selbst ergänzten Apps lässt sich die Admin-Seite eintragen.
+- **🔑 Lehrer-Passwort** (NetzWerkstatt): zeigt das Lehrer-Passwort erst auf Klick, z. B. zum Anmelden an einem anderen Gerät.
+- **Protokoll:** was die App ausgibt, z. B. den Raumcode der NetzWerkstatt oder Fehlermeldungen. Passwörter sind darin verdeckt (••••••), damit sie nicht am Beamer zu sehen sind; **Passwörter zeigen** deckt sie auf.
 - **Für Schüler sichtbar:** Kachel auf der Startseite zeigen oder nicht.
 - **Mitstarten:** die App beim Start der Zentrale gleich mitstarten.
 - **▲ ▼:** Reihenfolge der Kacheln.
