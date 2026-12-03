@@ -1,0 +1,426 @@
+/* Verwaltung der Schulapp-Zentrale. */
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let stand = null;
+  let letzterText = '';
+  let protokollApp = null;
+  let einstellungenApp = null;
+
+  // ---------- Hilfen ----------
+
+  async function api(pfad, daten) {
+    const optionen = daten === undefined ? { cache: 'no-store' } : {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Zentrale': '1' },
+      body: JSON.stringify(daten),
+    };
+    const antwort = await fetch(pfad, optionen);
+    if (antwort.status === 401) { location.reload(); throw new Error('Bitte neu anmelden.'); }
+    const inhalt = await antwort.json().catch(() => ({}));
+    if (!antwort.ok) throw new Error(inhalt.fehler || 'Das hat nicht geklappt.');
+    return inhalt;
+  }
+
+  function el(tag, eigenschaften, ...kinder) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(eigenschaften || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'text') e.textContent = v;
+      else if (k === 'klasse') e.className = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kind of kinder.flat()) if (kind) e.append(kind);
+    return e;
+  }
+
+  let toastZeit;
+  function toast(text) {
+    let t = document.querySelector('.toast');
+    if (!t) { t = el('div', { klasse: 'toast', role: 'status' }); document.body.append(t); }
+    t.textContent = text;
+    clearTimeout(toastZeit);
+    toastZeit = setTimeout(() => t.remove(), 4500);
+  }
+
+  function datum(text) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text || '');
+    return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
+  }
+
+  const ZUSTAENDE = {
+    'läuft': ['gut', 'läuft'],
+    'startet': ['info', 'startet …'],
+    'extern': ['warn', 'läuft, aber nicht über die Zentrale gestartet'],
+    'gestoppt': ['', 'gestoppt'],
+    'beendet': ['fehler', 'abgebrochen'],
+    'fehlt': ['warn', 'nicht installiert'],
+    'bereit': ['gut', 'bereit'],
+    'link': ['info', 'Link'],
+  };
+
+  // ---------- Darstellung ----------
+
+  function versionsZeile(app) {
+    const v = app.version;
+    if (!app.kann_aktualisieren) return null;
+    if (!v) return el('span', { text: 'Version wird geprüft …' });
+    const teile = [];
+    if (v.installiert) {
+      const d = datum(v.installiert.datum);
+      teile.push(el('span', { text: `Version ${v.installiert.version}${d ? ' vom ' + d : ''}` }));
+    }
+    if (v.fehler) teile.push(el('span', { klasse: 'pille warn ohne-punkt', text: v.fehler, title: v.fehler }));
+    else if (v.aktuell === true) teile.push(el('span', { klasse: 'pille gut ohne-punkt', text: 'aktuell' }));
+    else if (v.neu && app.installiert) {
+      const d = datum(v.neu.datum);
+      teile.push(el('span', { klasse: 'pille info ohne-punkt', text: `Neu: ${v.neu.version}${d ? ' vom ' + d : ''}` }));
+    }
+    return teile;
+  }
+
+  function appKarte(app, index, anzahl) {
+    const [art, text] = ZUSTAENDE[app.zustand.zustand] || ['', app.zustand.zustand];
+    const laeuft = ['läuft', 'startet'].includes(app.zustand.zustand);
+    const auftragLaeuft = app.auftrag && app.auftrag.laeuft;
+
+    const details = el('div', { klasse: 'details' });
+    if (app.port) details.append(el('span', { text: `Port ${app.port}` }));
+    if (app.art === 'statisch' && app.installiert) details.append(el('span', { text: 'wird von der Zentrale angezeigt' }));
+    if (app.art === 'link') details.append(el('a', { href: app.url_schueler, target: '_blank', rel: 'noopener', text: app.url_schueler }));
+    const version = versionsZeile(app);
+    if (version) details.append(...[].concat(version));
+    if (app.installiert && app.art !== 'link' && (laeuft || app.art === 'statisch')) {
+      details.append(el('a', { href: app.url_schueler, target: '_blank', rel: 'noopener', text: 'Schülerseite ↗' }));
+    }
+    if (!app.installiert && app.ordner === null && app.art !== 'link') {
+      details.append(el('span', { text: 'Ordner nicht gefunden' }));
+    }
+
+    const knoepfe = el('div', { klasse: 'knoepfe' });
+    const knopf = (beschriftung, aktion, extra) => el('button', Object.assign({
+      type: 'button', klasse: 'klein', text: beschriftung, disabled: auftragLaeuft,
+      onclick: () => aktion(app),
+    }, extra || {}));
+
+    if (!app.installiert) {
+      if (app.kann_aktualisieren) knoepfe.append(knopf('⬇ Von GitHub installieren', (a) => aktion(a, 'installieren'), { klasse: 'klein haupt' }));
+      if (!app.eigene) knoepfe.append(knopf('Ordner angeben …', oeffneEinstellungen));
+    } else if (app.art === 'server') {
+      if (laeuft) {
+        knoepfe.append(knopf('■ Stoppen', (a) => aktion(a, 'stoppen')));
+        knoepfe.append(knopf('↻ Neu starten', (a) => aktion(a, 'neustarten')));
+      } else if (app.zustand.zustand !== 'extern') {
+        knoepfe.append(knopf('▶ Starten', (a) => aktion(a, 'starten'), { klasse: 'klein haupt' }));
+      }
+    }
+    const erreichbar = laeuft || app.zustand.zustand === 'extern' || app.zustand.zustand === 'bereit' || app.art === 'link';
+    if (app.installiert && app.url_admin && erreichbar) {
+      knoepfe.append(el('a', {
+        klasse: 'knopf klein admin', href: app.url_admin, target: '_blank', rel: 'noopener',
+        title: app.admin_hinweis || 'Admin-Bereich der App in einem neuen Tab öffnen', text: '🔑 Admin-Bereich ↗',
+      }));
+    }
+    if (app.installiert && app.kann_aktualisieren) {
+      const hatNeues = app.version && app.version.aktuell === false;
+      knoepfe.append(knopf('⟳ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
+        hatNeues ? { klasse: 'klein haupt' } : {}));
+    }
+    if (app.installiert && (app.hat_einstellungen && !app.eigene)) knoepfe.append(knopf('⚙ Einstellungen', oeffneEinstellungen));
+    if (app.art === 'server' && app.installiert) knoepfe.append(knopf('Protokoll', oeffneProtokoll));
+    if (app.eigene) {
+      knoepfe.append(knopf('✎ Bearbeiten', oeffneEigene));
+      knoepfe.append(knopf('Entfernen', entfernen, { klasse: 'klein gefahr' }));
+    }
+
+    const zusatz = el('div', { klasse: 'zusatz' });
+    if (app.portkonflikt && app.portkonflikt.length) {
+      zusatz.append(el('div', { klasse: 'meldung warn', text: `Port ${app.port} nutzt auch: ${app.portkonflikt.join(', ')}. Beide können nicht gleichzeitig laufen. Unter „Einstellungen“ einen anderen Port eintragen.` }));
+    }
+    if (app.zustand.zustand === 'beendet') {
+      zusatz.append(el('div', { klasse: 'meldung fehler', text: `Die App hat sich beendet (Code ${app.zustand.code}). Was passiert ist, steht im Protokoll.` }));
+    }
+    if (app.auftrag) {
+      const a = app.auftrag;
+      const klasse = a.laeuft ? 'auftrag' : a.fehler ? 'auftrag fehler' : 'auftrag gut';
+      zusatz.append(el('div', { klasse, text: `${a.titel}: ${a.text}` }));
+    }
+
+    const sichtbar = el('label', { klasse: 'schalter', title: 'Kachel auf der Startseite der Klasse zeigen' },
+      el('input', { type: 'checkbox', checked: app.sichtbar, onchange: (e) => umschalten(app, 'sichtbar', e.target.checked) }),
+      'Für Schüler sichtbar');
+    const seite = el('div', { klasse: 'seite' }, sichtbar);
+    if (app.art === 'server' && app.installiert) {
+      seite.append(el('label', { klasse: 'schalter', title: 'Beim Start der Zentrale automatisch mitstarten' },
+        el('input', { type: 'checkbox', checked: app.mitstarten, onchange: (e) => umschalten(app, 'mitstarten', e.target.checked) }),
+        'Mitstarten'));
+    }
+    seite.append(el('div', { klasse: 'reihenfolge' },
+      el('button', { type: 'button', title: 'Nach oben', 'aria-label': `${app.name} nach oben`, disabled: index === 0, onclick: () => verschieben(index, -1), text: '▲' }),
+      el('button', { type: 'button', title: 'Nach unten', 'aria-label': `${app.name} nach unten`, disabled: index === anzahl - 1, onclick: () => verschieben(index, 1), text: '▼' })));
+
+    return el('article', { klasse: 'app' + (app.installiert ? '' : ' aus'), 'aria-label': app.name },
+      el('div', { klasse: 'symbol', 'aria-hidden': 'true', text: app.symbol }),
+      el('div', {},
+        el('div', { klasse: 'titelzeile' },
+          el('h2', { text: app.name }),
+          el('span', { klasse: `pille ${art}`, text }),
+          app.eigene ? el('span', { klasse: 'pille ohne-punkt', text: 'selbst ergänzt' }) : null),
+        app.beschreibung ? el('div', { klasse: 'leise', text: app.beschreibung }) : null,
+        details),
+      seite, knoepfe, zusatz);
+  }
+
+  function zeichnen() {
+    $('adresse').textContent = stand.zentrale.adresse;
+    const liste = $('apps');
+    const offen = document.activeElement && liste.contains(document.activeElement)
+      ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
+    liste.replaceChildren(...stand.apps.map((app, i) => appKarte(app, i, stand.apps.length)));
+    if (offen) liste.querySelector(`article[aria-label="${CSS.escape(offen)}"] button:not([disabled])`)?.focus();
+  }
+
+  async function laden() {
+    try {
+      const daten = await api('/api/verwaltung');
+      const text = JSON.stringify(daten);
+      stand = daten;
+      if (!$('zentrale-dialog').open) window.ZentraleThema.merken(daten.zentrale.thema, daten.zentrale.modus);
+      if (text !== letzterText) { letzterText = text; zeichnen(); }
+    } catch (e) { /* kurz nicht erreichbar */ }
+  }
+
+  // ---------- Aktionen ----------
+
+  async function aktion(app, was, meldung) {
+    try {
+      await api(`/api/apps/${app.id}/${was}`, {});
+      if (meldung) toast(meldung);
+    } catch (e) { toast(e.message); }
+    laden();
+  }
+
+  async function umschalten(app, schluessel, wert) {
+    try { await api(`/api/apps/${app.id}/einstellungen`, { [schluessel]: wert }); }
+    catch (e) { toast(e.message); }
+    laden();
+  }
+
+  async function verschieben(index, richtung) {
+    const ids = stand.apps.map((a) => a.id);
+    const [eins] = ids.splice(index, 1);
+    ids.splice(index + richtung, 0, eins);
+    try { await api('/api/zentrale', { reihenfolge: ids }); } catch (e) { toast(e.message); }
+    await laden();
+    $('apps').querySelectorAll('article')[index + richtung]?.querySelector(`.reihenfolge button:not([disabled])`)?.focus();
+  }
+
+  async function entfernen(app) {
+    if (!confirm(`„${app.name}“ aus der Zentrale entfernen? Der Ordner auf dem Rechner bleibt erhalten.`)) return;
+    aktion(app, 'entfernen', 'Entfernt.');
+  }
+
+  // ---------- Einstellungen ----------
+
+  async function oeffneEinstellungen(app) {
+    let daten;
+    try { daten = await api(`/api/apps/${app.id}/einstellungen`); } catch (e) { toast(e.message); return; }
+    einstellungenApp = app;
+    $('einstellungen-titel').textContent = `${app.symbol} ${daten.name}`;
+    $('einstellungen-hinweis').textContent = daten.hinweis || '';
+    const felder = $('einstellungen-felder');
+    felder.replaceChildren();
+    felder.append(
+      el('label', { for: 'f-ordner', text: 'Ordner auf diesem Rechner' }),
+      el('input', { id: 'f-ordner', name: 'ordner', value: daten.ordner || '', placeholder: 'leer = automatisch suchen' }),
+      el('p', { klasse: 'hilfe', text: daten.ordner_gefunden ? `Gefunden: ${daten.ordner_gefunden}` : 'Die Zentrale sucht neben ihrem eigenen Ordner und im Unterordner „apps“.' }));
+    for (const feld of daten.felder) {
+      const id = `f-${feld.name}`;
+      if (feld.art === 'janein') {
+        felder.append(el('label', { klasse: 'schalter' },
+          el('input', { type: 'checkbox', id, 'data-feld': feld.name, checked: feld.wert }), feld.titel));
+        continue;
+      }
+      felder.append(el('label', { for: id, text: feld.titel }));
+      felder.append(el('input', {
+        id, 'data-feld': feld.name,
+        type: feld.art === 'zahl' ? 'number' : feld.art === 'passwort' ? 'password' : 'text',
+        autocomplete: feld.art === 'passwort' ? 'new-password' : 'off',
+        value: feld.art === 'passwort' ? '' : String(feld.wert ?? ''),
+        placeholder: feld.art === 'passwort' ? (feld.gesetzt ? 'festgelegt – leer lassen = unverändert' : 'noch nicht festgelegt') : '',
+      }));
+    }
+    if (!daten.felder.length && !daten.ordner_gefunden) {
+      felder.append(el('p', { klasse: 'hilfe', text: 'Weitere Einstellungen gibt es, sobald der Ordner gefunden ist.' }));
+    }
+    const laeuft = ['läuft', 'startet'].includes(app.zustand.zustand);
+    $('einstellungen-neustart').classList.toggle('versteckt', !laeuft || !daten.felder.length);
+    $('einstellungen-meldung').classList.add('versteckt');
+    $('einstellungen-dialog').showModal();
+  }
+
+  $('einstellungen-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const app = einstellungenApp;
+    const werte = {};
+    for (const eingabe of $('einstellungen-felder').querySelectorAll('[data-feld]')) {
+      werte[eingabe.dataset.feld] = eingabe.type === 'checkbox' ? eingabe.checked : eingabe.value;
+    }
+    try {
+      await api(`/api/apps/${app.id}/einstellungen`, { ordner: $('f-ordner').value, werte });
+      if (e.submitter && e.submitter.value === 'neustart') {
+        await api(`/api/apps/${app.id}/neustarten`, {});
+        toast('Gespeichert und neu gestartet.');
+      } else {
+        const laeuft = ['läuft', 'startet'].includes(app.zustand.zustand);
+        toast(laeuft ? 'Gespeichert. Die Änderungen gelten nach einem Neustart der App.' : 'Gespeichert.');
+      }
+      $('einstellungen-dialog').close();
+      laden();
+    } catch (fehler) {
+      $('einstellungen-meldung').textContent = fehler.message;
+      $('einstellungen-meldung').classList.remove('versteckt');
+    }
+  });
+
+  // ---------- Protokoll ----------
+
+  async function protokollLaden() {
+    try {
+      const daten = await api(`/api/apps/${protokollApp.id}/protokoll`);
+      const pre = $('protokoll-text');
+      pre.textContent = daten.text || 'Noch keine Ausgaben. Die App wurde noch nicht über die Zentrale gestartet.';
+      pre.scrollTop = pre.scrollHeight;
+    } catch (e) { toast(e.message); }
+  }
+
+  function oeffneProtokoll(app) {
+    protokollApp = app;
+    $('protokoll-titel').textContent = `Protokoll: ${app.name}`;
+    $('protokoll-text').textContent = '…';
+    $('protokoll-dialog').showModal();
+    protokollLaden();
+  }
+  $('protokoll-neu').addEventListener('click', protokollLaden);
+
+  // ---------- Eigene Apps ----------
+
+  const eigeneFormular = $('eigene-formular');
+
+  function artAnzeigen() {
+    const art = eigeneFormular.elements.art.value;
+    for (const block of eigeneFormular.querySelectorAll('[data-fuer]')) {
+      const passt = block.dataset.fuer.split(' ').includes(art);
+      block.classList.toggle('versteckt', !passt);
+    }
+    eigeneFormular.elements.url.required = art === 'link';
+    eigeneFormular.elements.ordner.required = art !== 'link';
+    eigeneFormular.elements.befehl.required = art === 'server';
+    eigeneFormular.elements.port.required = art === 'server';
+  }
+  for (const r of eigeneFormular.elements.art) r.addEventListener('change', artAnzeigen);
+
+  async function oeffneEigene(app) {
+    eigeneFormular.reset();
+    eigeneFormular.elements.id.value = '';
+    $('eigene-titel').textContent = 'App hinzufügen';
+    if (app) {
+      try {
+        const daten = await api(`/api/apps/${app.id}/einstellungen`);
+        const eintrag = daten.eintrag || {};
+        for (const [k, v] of Object.entries(eintrag)) {
+          const feld = eigeneFormular.elements[k];
+          if (!feld) continue;
+          if (k === 'art') { for (const r of feld) r.checked = r.value === v; } else feld.value = v ?? '';
+        }
+        $('eigene-titel').textContent = `${app.name} bearbeiten`;
+      } catch (e) { toast(e.message); return; }
+    }
+    artAnzeigen();
+    $('eigene-meldung').classList.add('versteckt');
+    $('eigene-dialog').showModal();
+  }
+
+  eigeneFormular.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const daten = Object.fromEntries(new FormData(eigeneFormular).entries());
+    try {
+      await api('/api/eigene-apps', daten);
+      $('eigene-dialog').close();
+      toast(daten.id ? 'Gespeichert.' : 'App hinzugefügt. Sie steht unten in der Liste.');
+      laden();
+    } catch (fehler) {
+      $('eigene-meldung').textContent = fehler.message;
+      $('eigene-meldung').classList.remove('versteckt');
+    }
+  });
+
+  // ---------- Zentrale ----------
+
+  const zentraleFormular = $('zentrale-formular');
+  $('zentrale-knopf').addEventListener('click', () => {
+    zentraleFormular.reset();
+    zentraleFormular.elements.name.value = stand.zentrale.name;
+    zentraleFormular.elements.untertitel.value = stand.zentrale.untertitel;
+    zentraleFormular.elements.verwaltung_im_netz.checked = stand.zentrale.verwaltung_im_netz;
+    for (const r of zentraleFormular.elements.thema) r.checked = r.value === stand.zentrale.thema;
+    zentraleFormular.elements.modus.value = stand.zentrale.modus;
+    $('zentrale-meldung').classList.add('versteckt');
+    $('zentrale-dialog').showModal();
+  });
+  zentraleFormular.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = zentraleFormular.elements;
+    try {
+      await api('/api/zentrale', {
+        name: f.name.value, untertitel: f.untertitel.value,
+        verwaltung_im_netz: f.verwaltung_im_netz.checked, neues_passwort: f.neues_passwort.value,
+        thema: f.thema.value, modus: f.modus.value,
+      });
+      stand.zentrale.thema = f.thema.value;
+      stand.zentrale.modus = f.modus.value;
+      $('zentrale-dialog').close();
+      if (f.neues_passwort.value) { toast('Passwort geändert. Bitte neu anmelden.'); setTimeout(() => location.reload(), 1500); }
+      else toast('Gespeichert.');
+      laden();
+    } catch (fehler) {
+      $('zentrale-meldung').textContent = fehler.message;
+      $('zentrale-meldung').classList.remove('versteckt');
+    }
+  });
+
+  // ---------- Leiste ----------
+
+  // Vorschau: Thema und Helligkeit gleich zeigen, beim Schließen ohne Speichern zurück
+  zentraleFormular.addEventListener('change', (e) => {
+    if (e.target.name === 'thema' || e.target.name === 'modus') {
+      window.ZentraleThema.setzen(zentraleFormular.elements.thema.value, zentraleFormular.elements.modus.value);
+    }
+  });
+  $('zentrale-dialog').addEventListener('close', () => {
+    window.ZentraleThema.merken(stand.zentrale.thema, stand.zentrale.modus);
+  });
+
+  $('neu-knopf').addEventListener('click', () => oeffneEigene(null));
+  $('updates-knopf').addEventListener('click', async () => {
+    try { await api('/api/versionen', {}); toast('Frage GitHub nach neuen Versionen …'); } catch (e) { toast(e.message); }
+    setTimeout(laden, 2500);
+  });
+  $('abmelden-knopf').addEventListener('click', async () => {
+    try { await api('/api/abmelden', {}); } catch (e) { /* egal */ }
+    location.reload();
+  });
+  $('qr-knopf').addEventListener('click', () => {
+    const adresse = stand.zentrale.adresse;
+    $('qr-bild').innerHTML = NWQR.svg(adresse, 360);
+    $('qr-adresse').textContent = adresse.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    $('qr-dialog').showModal();
+  });
+  for (const knopf of document.querySelectorAll('[data-schliessen]')) {
+    knopf.addEventListener('click', () => knopf.closest('dialog').close());
+  }
+
+  laden();
+  setInterval(() => { if (!document.hidden) laden(); }, 3000);
+})();

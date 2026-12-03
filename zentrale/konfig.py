@@ -1,0 +1,233 @@
+"""Die eigenen Einstellungen der Zentrale in zentrale-einstellungen.json.
+
+Die Datei liegt im Ordner der Zentrale, ist nicht im Repository und wird
+von keinem Update angefasst. Darin stehen:
+
+- Name der Startseite, Port, Passwort-Hash der Verwaltung
+- je App: Ordner, für Schüler sichtbar, beim Start mitstarten,
+  und die Werte, die nur die Zentrale kennt (z. B. Port der NetzWerkstatt)
+- selbst ergänzte Apps
+"""
+
+import copy
+import json
+import os
+import re
+import threading
+
+from . import dateien, einstellungen, katalog
+
+STANDARD = {
+    "zentrale": {
+        "name": "Unsere Schul-Apps",
+        "untertitel": "Tippe auf eine App, um sie zu öffnen.",
+        "port": 8070,
+        "passwort": "",
+    },
+    "apps": {},
+    "eigene_apps": [],
+}
+
+EIGENE_ARTEN = ("link", "ordner", "server")
+ID_MUSTER = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+
+
+class Konfig:
+    def __init__(self, pfad):
+        self.pfad = pfad
+        self.sperre = threading.RLock()
+        self.daten = copy.deepcopy(STANDARD)
+        self.laden()
+
+    def laden(self):
+        with self.sperre:
+            if not os.path.exists(self.pfad):
+                self.speichern()
+                return
+            with open(self.pfad, encoding="utf-8-sig") as datei:
+                gelesen = json.load(datei)
+            daten = copy.deepcopy(STANDARD)
+            for bereich in ("zentrale", "apps"):
+                if isinstance(gelesen.get(bereich), dict):
+                    daten[bereich].update(gelesen[bereich])
+            if isinstance(gelesen.get("eigene_apps"), list):
+                daten["eigene_apps"] = [a for a in gelesen["eigene_apps"] if isinstance(a, dict)]
+            self.daten = daten
+
+    def speichern(self):
+        with self.sperre:
+            text = json.dumps(self.daten, ensure_ascii=False, indent=2) + "\n"
+            dateien.sicher_schreiben(self.pfad, text)
+
+    # ---- Zentrale ----
+    @property
+    def zentrale(self):
+        return self.daten["zentrale"]
+
+    def zentrale_setzen(self, **werte):
+        with self.sperre:
+            self.daten["zentrale"].update(werte)
+            self.speichern()
+
+    # ---- Apps ----
+    def app_werte(self, app_id):
+        with self.sperre:
+            return self.daten["apps"].setdefault(app_id, {})
+
+    def app_setzen(self, app_id, **werte):
+        with self.sperre:
+            eintrag = self.daten["apps"].setdefault(app_id, {})
+            for schluessel, wert in werte.items():
+                if wert is None:
+                    eintrag.pop(schluessel, None)
+                else:
+                    eintrag[schluessel] = wert
+            self.speichern()
+
+    def alle_apps(self):
+        """Eingebaute und selbst ergänzte Apps, in der Reihenfolge der Seite."""
+        apps = [dict(a, eigene=False) for a in katalog.APPS]
+        apps += [eigene_app_beschreibung(a) for a in self.daten["eigene_apps"]]
+        reihenfolge = self.zentrale.get("reihenfolge") or []
+        rang = {app_id: i for i, app_id in enumerate(reihenfolge)}
+        apps.sort(key=lambda a: rang.get(a["id"], len(rang)))
+        return apps
+
+    def app(self, app_id):
+        for app in self.alle_apps():
+            if app["id"] == app_id:
+                return app
+        return None
+
+    def eigene_app_speichern(self, eintrag):
+        """Neue eigene App anlegen oder vorhandene ändern. Gibt die ID zurück."""
+        with self.sperre:
+            eintrag = eigene_app_pruefen(eintrag)
+            vorhandene = self.daten["eigene_apps"]
+            if not eintrag.get("id"):
+                eintrag["id"] = freie_id(eintrag["name"], {a["id"] for a in self.alle_apps()})
+                vorhandene.append(eintrag)
+            else:
+                for i, alt in enumerate(vorhandene):
+                    if alt["id"] == eintrag["id"]:
+                        vorhandene[i] = eintrag
+                        break
+                else:
+                    raise ValueError("Diese App gibt es nicht (mehr).")
+            self.speichern()
+            return eintrag["id"]
+
+    def eigene_app_entfernen(self, app_id):
+        with self.sperre:
+            vorher = len(self.daten["eigene_apps"])
+            self.daten["eigene_apps"] = [a for a in self.daten["eigene_apps"] if a["id"] != app_id]
+            if len(self.daten["eigene_apps"]) == vorher:
+                raise ValueError("Nur selbst ergänzte Apps lassen sich entfernen.")
+            self.daten["apps"].pop(app_id, None)
+            self.speichern()
+
+
+def freie_id(name, vergeben):
+    basis = re.sub(r"[^a-z0-9]+", "-", dateien.ohne_umlaute(name).lower()).strip("-")[:30] or "app"
+    kandidat, n = basis, 2
+    while kandidat in vergeben:
+        kandidat, n = f"{basis}-{n}", n + 1
+    return kandidat
+
+
+def _text(eintrag, schluessel, pflicht=False, laenge=200):
+    wert = str(eintrag.get(schluessel) or "").strip()
+    if pflicht and not wert:
+        raise ValueError(f"Bitte „{schluessel}“ ausfüllen.")
+    if len(wert) > laenge:
+        raise ValueError(f"„{schluessel}“ ist zu lang (höchstens {laenge} Zeichen).")
+    return wert
+
+
+def eigene_app_pruefen(eintrag):
+    """Prüft eine selbst ergänzte App und gibt nur bekannte Felder zurück."""
+    art = eintrag.get("art")
+    if art not in EIGENE_ARTEN:
+        raise ValueError("Bitte eine Art wählen: Link, HTML-Ordner oder eigener Server.")
+    sauber = {
+        "art": art,
+        "name": _text(eintrag, "name", pflicht=True, laenge=60),
+        "symbol": _text(eintrag, "symbol", laenge=8) or "⭐",
+        "beschreibung": _text(eintrag, "beschreibung", laenge=160),
+    }
+    if eintrag.get("id"):
+        if not ID_MUSTER.match(str(eintrag["id"])):
+            raise ValueError("Ungültige App-ID.")
+        sauber["id"] = eintrag["id"]
+    admin = _text(eintrag, "admin", laenge=500)
+    if admin:
+        if re.match(r"^[a-z][a-z0-9+.-]*:", admin, re.I) and not re.match(r"^https?://", admin, re.I):
+            raise ValueError("Der Admin-Bereich muss ein Link (http/https) oder eine Seite wie /admin sein.")
+        if art == "link" and not re.match(r"^https?://", admin, re.I):
+            raise ValueError("Bei einem Link muss auch der Admin-Bereich ein vollständiger Link sein.")
+        if ".." in admin.replace("\\", "/").split("/"):
+            raise ValueError("Der Admin-Bereich muss in der App liegen.")
+        sauber["admin"] = admin
+    if art == "link":
+        url = _text(eintrag, "url", pflicht=True, laenge=500)
+        if not re.match(r"^https?://", url, re.I):
+            raise ValueError("Der Link muss mit http:// oder https:// beginnen.")
+        sauber["url"] = url
+        return sauber
+    sauber["ordner"] = einstellungen.pfad_bereinigen(_text(eintrag, "ordner", pflicht=True, laenge=500))
+    repo = _text(eintrag, "repo", laenge=100)
+    repo = re.sub(r"^https?://github\.com/", "", repo, flags=re.I).strip("/")
+    repo = re.sub(r"\.git$", "", repo)
+    if repo and not re.match(r"^[\w.-]+/[\w.-]+$", repo):
+        raise ValueError("GitHub-Repository bitte als „Name/Projekt“ oder als Link angeben.")
+    sauber["repo"] = repo
+    if art == "ordner":
+        startdatei = _text(eintrag, "startdatei", laenge=200) or "index.html"
+        if startdatei.startswith(("/", "\\")) or ".." in startdatei.replace("\\", "/").split("/"):
+            raise ValueError("Die Startdatei muss im Ordner liegen.")
+        sauber["startdatei"] = startdatei
+        return sauber
+    befehl = _text(eintrag, "befehl", pflicht=True, laenge=300)
+    sauber["befehl"] = befehl
+    try:
+        port = int(eintrag.get("port"))
+    except (TypeError, ValueError):
+        raise ValueError("Bitte den Port angeben, unter dem der Server läuft.") from None
+    if not 1 <= port <= 65535:
+        raise ValueError("Der Port muss zwischen 1 und 65535 liegen.")
+    sauber["port"] = port
+    pfad = _text(eintrag, "pfad", laenge=200) or "/"
+    sauber["pfad"] = pfad if pfad.startswith("/") else "/" + pfad
+    return sauber
+
+
+def eigene_app_beschreibung(eintrag):
+    """Aus einem gespeicherten Eintrag eine App-Beschreibung wie im Katalog."""
+    app = {
+        "id": eintrag["id"],
+        "name": eintrag.get("name", eintrag["id"]),
+        "symbol": eintrag.get("symbol") or "⭐",
+        "beschreibung": eintrag.get("beschreibung", ""),
+        "eigene": True,
+        "eintrag": eintrag,
+        "repo": eintrag.get("repo") or None,
+        "ordnernamen": [],
+        "erkennung": None,
+        "geschuetzt": [],
+        "felder": [],
+        "update": "zweig" if eintrag.get("repo") else None,
+    }
+    if eintrag.get("admin"):
+        app["admin"] = {"pfad": eintrag["admin"], "hinweis": ""}
+    art = eintrag.get("art")
+    if art == "link":
+        app.update(art="link", url=eintrag.get("url", ""), update=None)
+    elif art == "ordner":
+        app.update(art="statisch", startseite=eintrag.get("startdatei") or "index.html",
+                   ordner_fest=eintrag.get("ordner"))
+    else:
+        app.update(art="server", befehl="eigener", befehlszeile=eintrag.get("befehl", ""),
+                   argumente=[], port=("fest", eintrag.get("port")),
+                   standard_port=eintrag.get("port"), pfad_schueler=eintrag.get("pfad") or "/",
+                   pfad_lehrkraft=eintrag.get("pfad") or "/", ordner_fest=eintrag.get("ordner"))
+    return app

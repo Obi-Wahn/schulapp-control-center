@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Schulapp-Zentrale: lokale Einstellungen, Protokolle und installierte Apps
+zentrale-einstellungen.json
+logs/
+apps/
+.tmp-*
