@@ -16,6 +16,32 @@ Eingebaut sind:
 
 Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen, ohne Programmieren (siehe unten).
 
+![Verwaltung: Für jede App Zustand, Port, Version und Knöpfe zum Stoppen, Neustarten, für den Admin-Bereich, zum Aktualisieren, für Einstellungen und Protokoll. Rechts die Schalter „Für Schüler sichtbar“ und „Mitstarten“.](docs/bilder/verwaltung.png)
+
+*Die Verwaltung am Lehrer-PC: jede App mit Zustand, Version und allen Knöpfen an einem Ort.*
+
+| Startseite für die Klasse | Thema „Kontrast“ für den Beamer |
+| --- | --- |
+| ![Startseite mit Kacheln für Maus-Training, NetzWerkstatt, Zeitstrahl-Werkstatt und weitere Apps](docs/bilder/startseite.png) | ![Dieselbe Startseite in Schwarz mit gelben Akzenten](docs/bilder/startseite-kontrast.png) |
+
+## Inhalt
+
+1. [Schnellstart](#schnellstart)
+2. [Einrichten (einmalig)](#einrichten-einmalig)
+3. [Starten](#starten)
+4. [Für die Klasse](#für-die-klasse)
+5. [Die Verwaltung](#die-verwaltung)
+6. [Neue Apps ergänzen](#neue-apps-ergänzen)
+7. [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
+8. [Dateien](#dateien) und [Lizenz](#lizenz)
+
+## Schnellstart
+
+1. [Python](https://www.python.org/downloads/) installieren.
+2. Auf dieser Seite **Code → Download ZIP**, entpacken, am besten in denselben Ordner wie die Schul-Apps.
+3. `starten-windows.bat` (Windows) bzw. `starten-mac.command` (Mac) doppelklicken, Passwort festlegen, Apps starten.
+4. Die Adresse oben in der Verwaltung oder den **QR-Code** an den Beamer: Die Klasse sieht alle freigegebenen Apps.
+
 ## Einrichten (einmalig)
 
 1. **Python installieren**, falls noch nicht vorhanden: [python.org/downloads](https://www.python.org/downloads/). Python braucht auch der Coding-Wettbewerb. Für die Zeitstrahl-Werkstatt zusätzlich [Node.js](https://nodejs.org) (Version „LTS“).
@@ -61,11 +87,15 @@ Je App gibt es:
 - **Mitstarten:** die App beim Start der Zentrale gleich mitstarten.
 - **▲ ▼:** Reihenfolge der Kacheln.
 
+<img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
+
 Unter **Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite, ein neues Passwort und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
 
 ## Neue Apps ergänzen
 
 **＋ App hinzufügen** in der Verwaltung, dann eine von drei Arten wählen:
+
+<img src="docs/bilder/app-hinzufuegen.png" width="70%" alt="Dialog „App hinzufügen“ mit den Arten Link, HTML-Ordner und Eigener Server, darunter Symbol, Name, Beschreibung, Ordner, Startbefehl, Port und GitHub-Repository">
 
 | Art | Wofür | Was man einträgt |
 | --- | --- | --- |
