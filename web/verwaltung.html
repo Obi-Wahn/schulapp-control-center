@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verwaltung – Schulapp-Zentrale</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/zentrale.css">
+<script src="/js/thema.js"></script>
+</head>
+<body>
+<header class="leiste">
+  <div class="leiste-innen">
+    <h1>Schulapp-Zentrale <span>· Verwaltung</span></h1>
+    <a class="knopf" href="/" target="_blank" rel="noopener">Schüleransicht ↗</a>
+    <button id="updates-knopf" type="button">Updates prüfen</button>
+    <button id="neu-knopf" type="button" class="haupt">＋ App hinzufügen</button>
+    <button id="zentrale-knopf" type="button">Zentrale</button>
+    <button id="abmelden-knopf" type="button">Abmelden</button>
+  </div>
+</header>
+
+<main class="verwaltung">
+  <section class="hinweisband" aria-label="Adresse für die Klasse">
+    <div>
+      <div class="leise">Startseite für die Klasse</div>
+      <div class="adresse" id="adresse">…</div>
+    </div>
+    <div class="rechts">
+      <button id="qr-knopf" type="button">▦ QR-Code für den Beamer</button>
+    </div>
+  </section>
+  <div id="apps" class="app-liste" aria-live="polite"></div>
+</main>
+
+<!-- Einstellungen einer App -->
+<dialog id="einstellungen-dialog">
+  <form id="einstellungen-formular">
+    <h2 id="einstellungen-titel">Einstellungen</h2>
+    <p id="einstellungen-hinweis" class="hilfe"></p>
+    <div id="einstellungen-felder"></div>
+    <div id="einstellungen-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="submit" id="einstellungen-neustart" value="neustart" class="versteckt">Speichern und neu starten</button>
+      <button type="submit" value="speichern" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Protokoll -->
+<dialog id="protokoll-dialog" class="breit">
+  <div class="inhalt">
+    <h2 id="protokoll-titel">Protokoll</h2>
+    <p class="hilfe">Die letzten Ausgaben der App. Hier stehen z. B. Raumcode und Passwort der NetzWerkstatt oder Fehlermeldungen.</p>
+    <pre class="protokoll" id="protokoll-text"></pre>
+    <div class="dialog-knoepfe">
+      <button type="button" id="protokoll-neu">Neu laden</button>
+      <button type="button" class="haupt" data-schliessen>Schließen</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Eigene App -->
+<dialog id="eigene-dialog">
+  <form id="eigene-formular">
+    <h2 id="eigene-titel">App hinzufügen</h2>
+    <p class="hilfe">Jede App erscheint als Kachel auf der Startseite der Klasse.</p>
+    <input type="hidden" name="id">
+    <label>Art der App</label>
+    <div class="arten">
+      <label><input type="radio" name="art" value="link" checked>🔗 Link<span>Eine Website im Internet oder im Schulnetz</span></label>
+      <label><input type="radio" name="art" value="ordner">📁 HTML-Ordner<span>Eine Web-App aus Dateien, ohne eigenen Server</span></label>
+      <label><input type="radio" name="art" value="server">⚙️ Eigener Server<span>Ein Programm, das die Zentrale startet und stoppt</span></label>
+    </div>
+    <div class="zwei">
+      <div><label for="e-symbol">Symbol</label><input id="e-symbol" name="symbol" maxlength="8" placeholder="⭐"></div>
+      <div><label for="e-name">Name</label><input id="e-name" name="name" maxlength="60" required placeholder="z. B. Tipp-Trainer"></div>
+    </div>
+    <label for="e-beschreibung">Kurze Beschreibung für die Klasse</label>
+    <input id="e-beschreibung" name="beschreibung" maxlength="160" placeholder="z. B. Zehn-Finger-System üben">
+    <div data-fuer="link">
+      <label for="e-url">Link</label>
+      <input id="e-url" name="url" type="url" placeholder="https://…">
+    </div>
+    <div data-fuer="ordner server">
+      <label for="e-ordner">Ordner auf diesem Rechner</label>
+      <input id="e-ordner" name="ordner" placeholder="z. B. C:\Users\…\Dokumente\tipp-trainer">
+      <p class="hilfe">Den Pfad im Explorer bzw. Finder kopieren und hier einfügen. Gibt es den Ordner noch nicht, kann die Zentrale ihn von GitHub installieren.</p>
+    </div>
+    <div data-fuer="ordner">
+      <label for="e-startdatei">Startdatei im Ordner</label>
+      <input id="e-startdatei" name="startdatei" placeholder="index.html">
+    </div>
+    <div data-fuer="server">
+      <label for="e-befehl">Startbefehl (wird im Ordner ausgeführt)</label>
+      <input id="e-befehl" name="befehl" placeholder="z. B. python server.py  oder  node server.js">
+      <div class="zwei">
+        <div><label for="e-port">Port</label><input id="e-port" name="port" type="number" min="1" max="65535" placeholder="8090"></div>
+        <div><label for="e-pfad">Seite für die Klasse</label><input id="e-pfad" name="pfad" placeholder="/"></div>
+      </div>
+    </div>
+    <label for="e-admin">Admin-Bereich (freiwillig)</label>
+    <input id="e-admin" name="admin" placeholder="z. B. /admin  oder  https://…/lehrer">
+    <p class="hilfe">Dorthin führt der Knopf „Admin-Bereich“ in der Verwaltung. Eine Seite wie /admin gilt innerhalb der App.</p>
+    <div data-fuer="ordner server">
+      <label for="e-repo">GitHub-Repository (freiwillig, für „Aktualisieren“)</label>
+      <input id="e-repo" name="repo" placeholder="z. B. Obi-Wahn/tipp-trainer">
+    </div>
+    <div id="eigene-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="submit" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Zentrale -->
+<dialog id="zentrale-dialog">
+  <form id="zentrale-formular">
+    <h2>Zentrale</h2>
+    <label for="z-name">Überschrift der Startseite</label>
+    <input id="z-name" name="name" maxlength="80" required>
+    <label for="z-untertitel">Zeile darunter</label>
+    <input id="z-untertitel" name="untertitel" maxlength="160">
+    <label id="thema-titel">Farb-Thema (Startseite und Verwaltung)</label>
+    <div class="themen" role="radiogroup" aria-labelledby="thema-titel">
+      <label><input type="radio" name="thema" value="wald"><span class="muster" aria-hidden="true"><span style="background:#2f6f5e"></span><span style="background:#e0efe9"></span><span style="background:#f6f4ef"></span></span>Wald</label>
+      <label><input type="radio" name="thema" value="ozean"><span class="muster" aria-hidden="true"><span style="background:#1f5fa8"></span><span style="background:#e1ecf8"></span><span style="background:#f3f6fa"></span></span>Ozean</label>
+      <label><input type="radio" name="thema" value="sonne"><span class="muster" aria-hidden="true"><span style="background:#b0500a"></span><span style="background:#fdebd8"></span><span style="background:#fbf6ef"></span></span>Sonne</label>
+      <label><input type="radio" name="thema" value="beere"><span class="muster" aria-hidden="true"><span style="background:#7b3fa0"></span><span style="background:#f0e5f7"></span><span style="background:#f8f5fa"></span></span>Beere</label>
+      <label><input type="radio" name="thema" value="kirsche"><span class="muster" aria-hidden="true"><span style="background:#b0243f"></span><span style="background:#fbe4e8"></span><span style="background:#faf5f5"></span></span>Kirsche</label>
+      <label><input type="radio" name="thema" value="schiefer"><span class="muster" aria-hidden="true"><span style="background:#3d4a5c"></span><span style="background:#e6e9ee"></span><span style="background:#f4f5f7"></span></span>Schiefer</label>
+      <label><input type="radio" name="thema" value="kontrast"><span class="muster" aria-hidden="true"><span style="background:#000000"></span><span style="background:#0033a0"></span><span style="background:#ffffff"></span></span>Kontrast</label>
+    </div>
+    <label for="z-modus">Helligkeit</label>
+    <select id="z-modus" name="modus">
+      <option value="auto">Wie das Gerät (hell oder dunkel)</option>
+      <option value="hell">Immer hell</option>
+      <option value="dunkel">Immer dunkel</option>
+    </select>
+    <p class="hilfe">„Kontrast“ und „Immer hell“ eignen sich für den Beamer in einem hellen Raum.</p>
+    <label class="schalter"><input type="checkbox" name="verwaltung_im_netz"> Verwaltung auch an anderen Geräten im Schulnetz (mit Passwort)</label>
+    <p class="hilfe">Aus: Die Verwaltung geht nur an diesem PC. Das ist sicherer.</p>
+    <label for="z-passwort">Neues Passwort für die Verwaltung</label>
+    <input id="z-passwort" name="neues_passwort" type="password" minlength="6" autocomplete="new-password" placeholder="leer lassen = unverändert">
+    <div id="zentrale-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="submit" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- QR -->
+<dialog id="qr-dialog">
+  <div class="inhalt qr-gross">
+    <div id="qr-bild"></div>
+    <div class="adresse" id="qr-adresse"></div>
+    <p class="leise">Mit der Kamera scannen oder die Adresse im Browser eintippen.</p>
+    <button type="button" class="haupt" data-schliessen>Schließen</button>
+  </div>
+</dialog>
+
+<script src="/js/qr.js"></script>
+<script src="/js/verwaltung.js"></script>
+</body>
+</html>

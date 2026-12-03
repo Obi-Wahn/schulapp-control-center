@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verwaltung – Anmelden</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/zentrale.css">
+<script src="/js/thema.js"></script>
+</head>
+<body>
+<main class="karte-mitte">
+  <h1>Verwaltung</h1>
+  <p class="leise">Bitte mit dem Passwort der Zentrale anmelden.</p>
+  <form id="formular" data-ziel="/api/anmelden">
+    <label for="passwort">Passwort</label>
+    <input id="passwort" type="password" autocomplete="current-password" required autofocus>
+    <div id="meldung" class="meldung fehler versteckt" role="alert"></div>
+    <button class="haupt" type="submit">Anmelden</button>
+  </form>
+  <p class="hilfe"><a href="/">Zur Startseite für Schüler</a></p>
+</main>
+<script src="/js/anmelden.js"></script>
+</body>
+</html>

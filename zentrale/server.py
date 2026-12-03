@@ -1,0 +1,592 @@
+"""Der Webserver der Zentrale: Startseite für Schüler, Verwaltung für Lehrkräfte."""
+
+import http.server
+import ipaddress
+import json
+import mimetypes
+import os
+import re
+import socket
+import threading
+import time
+import urllib.parse
+from http import cookies
+
+from . import aktualisieren, einstellungen, konfig as konfig_modul
+from .konto import Konto
+from .prozesse import Prozesse
+
+COOKIE = "zentrale_sitzung"
+THEMEN = ("wald", "ozean", "sonne", "beere", "kirsche", "schiefer", "kontrast")
+MODI = ("auto", "hell", "dunkel")
+KOPF = "X-Zentrale"  # eigener Kopf: Fremde Webseiten können ihn nicht ohne Rückfrage senden
+MAX_KOERPER = 64 * 1024
+
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("application/wasm", ".wasm")
+
+
+def lan_adresse():
+    """Die Adresse dieses Rechners im Schulnetz (ohne Internet nötig)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def ist_lokal(adresse):
+    try:
+        ip = ipaddress.ip_address(adresse)
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+class Zentrale:
+    """Hält alles zusammen, was der Server braucht. Ohne HTTP testbar."""
+
+    def __init__(self, basis, konfig_pfad=None, suchorte=None):
+        self.basis = basis
+        self.web = os.path.join(basis, "web")
+        self.konfig = konfig_modul.Konfig(konfig_pfad or os.path.join(basis, "zentrale-einstellungen.json"))
+        self.konto = Konto(self.konfig)
+        self.prozesse = Prozesse(os.path.join(basis, "logs"))
+        self.apps_ordner = os.path.join(basis, "apps")
+        self.suchorte = suchorte if suchorte is not None else [self.apps_ordner, os.path.dirname(basis)]
+        self.versionen = {}
+        self.auftraege = {}
+        self.sperre = threading.Lock()
+        self.port = int(self.konfig.zentrale.get("port", 8070))
+
+    def eigene_adresse(self):
+        return f"http://{lan_adresse()}:{self.port}/"
+
+    # ---------- Hilfen ----------
+
+    def app(self, app_id):
+        app = self.konfig.app(app_id)
+        if not app:
+            raise LookupError("Diese App gibt es nicht.")
+        return app
+
+    def ordner(self, app):
+        if app["art"] == "link":
+            return None
+        return einstellungen.app_ordner(app, self.konfig, self.suchorte)
+
+    def sichtbar(self, app):
+        return self.konfig.app_werte(app["id"]).get("sichtbar", True)
+
+    def adresse(self, app, host, fuer="schueler"):
+        if app["art"] == "link":
+            return app["url"]
+        if app["art"] == "statisch":
+            return f"/apps/{app['id']}/{urllib.parse.quote(app['startseite'])}"
+        port = einstellungen.port(app, self.ordner(app), self.konfig)
+        pfad = app["pfad_schueler"] if fuer == "schueler" else app["pfad_lehrkraft"]
+        return f"http://{host}:{port}{pfad}"
+
+    def admin_adresse(self, app, host):
+        """Wohin „Admin-Bereich“ führt, oder None."""
+        admin = app.get("admin")
+        if not admin:
+            return None
+        ziel = admin["pfad"]
+        if re.match(r"^https?://", ziel, re.I):
+            return ziel
+        if app["art"] == "statisch":
+            return f"/apps/{app['id']}/{urllib.parse.quote(ziel.lstrip('/'))}"
+        if app["art"] != "server":
+            return None
+        port = einstellungen.port(app, self.ordner(app), self.konfig)
+        return f"http://{host}:{port}{ziel if ziel.startswith('/') else '/' + ziel}"
+
+    def zustand(self, app, ordner):
+        if app["art"] == "link":
+            return {"zustand": "link"}
+        if not ordner or not einstellungen.ist_app_ordner(app, ordner):
+            return {"zustand": "fehlt"}
+        if app["art"] == "statisch":
+            return {"zustand": "bereit"}
+        return self.prozesse.zustand(app, einstellungen.port(app, ordner, self.konfig))
+
+    # ---------- Schüler ----------
+
+    def startseite(self, host):
+        apps = []
+        for app in self.konfig.alle_apps():
+            if not self.sichtbar(app):
+                continue
+            zustand = self.zustand(app, self.ordner(app))["zustand"]
+            if zustand in ("fehlt", "gestoppt", "beendet"):
+                continue
+            apps.append({"id": app["id"], "name": app["name"], "symbol": app["symbol"],
+                         "beschreibung": app["beschreibung"], "url": self.adresse(app, host),
+                         "bereit": zustand != "startet", "extern": app["art"] == "link"})
+        z = self.konfig.zentrale
+        return {"name": z["name"], "untertitel": z.get("untertitel", ""), "apps": apps,
+                "adresse": self.eigene_adresse(), "thema": z.get("thema", "wald"),
+                "modus": z.get("modus", "auto")}
+
+    # ---------- Lehrkraft ----------
+
+    def uebersicht(self, host):
+        apps, ports = [], {}
+        for app in self.konfig.alle_apps():
+            ordner = self.ordner(app)
+            installiert = app["art"] == "link" or bool(ordner and einstellungen.ist_app_ordner(app, ordner))
+            port = einstellungen.port(app, ordner, self.konfig) if installiert else None
+            if port:
+                ports.setdefault(port, []).append(app["name"])
+            werte = self.konfig.app_werte(app["id"])
+            eintrag = {
+                "id": app["id"], "name": app["name"], "symbol": app["symbol"],
+                "beschreibung": app["beschreibung"], "art": app["art"], "eigene": app["eigene"],
+                "repo": app.get("repo"), "ordner": ordner, "installiert": installiert,
+                "port": port, "sichtbar": self.sichtbar(app), "mitstarten": werte.get("mitstarten", False),
+                "zustand": self.zustand(app, ordner),
+                "version": self.versionen.get(app["id"]),
+                "auftrag": self.auftraege.get(app["id"]),
+                "hat_einstellungen": bool(app.get("felder")) or app["eigene"],
+                "kann_aktualisieren": bool(app.get("repo") and app.get("update")),
+            }
+            if installiert:
+                eintrag["url_schueler"] = self.adresse(app, host)
+                eintrag["url_lehrkraft"] = self.adresse(app, host, "lehrkraft")
+                eintrag["url_admin"] = self.admin_adresse(app, host)
+                eintrag["admin_hinweis"] = (app.get("admin") or {}).get("hinweis", "")
+            apps.append(eintrag)
+        for eintrag in apps:
+            andere = [n for n in ports.get(eintrag["port"], []) if n != eintrag["name"]]
+            eintrag["portkonflikt"] = andere
+        z = self.konfig.zentrale
+        return {
+            "zentrale": {"name": z["name"], "untertitel": z.get("untertitel", ""), "port": self.port,
+                         "verwaltung_im_netz": z.get("verwaltung_im_netz", False),
+                         "thema": z.get("thema", "wald"), "modus": z.get("modus", "auto"),
+                         "adresse": self.eigene_adresse()},
+            "apps": apps,
+        }
+
+    def auftrag(self, app_id, titel, arbeit):
+        """Lange Arbeiten (Aktualisieren, Installieren) im Hintergrund."""
+        with self.sperre:
+            laufend = self.auftraege.get(app_id)
+            if laufend and laufend["laeuft"]:
+                raise ValueError("Für diese App läuft schon ein Auftrag.")
+            zustand = {"titel": titel, "text": "Beginne …", "laeuft": True, "fehler": False,
+                       "zeit": time.time()}
+            self.auftraege[app_id] = zustand
+
+        def melden(text):
+            zustand["text"] = text
+
+        def ausfuehren():
+            try:
+                zustand["text"] = arbeit(melden) or "Fertig."
+            except (aktualisieren.UpdateFehler, ValueError, OSError) as fehler:
+                zustand["text"], zustand["fehler"] = str(fehler), True
+            except Exception as fehler:  # noqa: BLE001 – soll in der Verwaltung sichtbar sein
+                zustand["text"], zustand["fehler"] = f"Unerwarteter Fehler: {fehler}", True
+            zustand["laeuft"] = False
+            zustand["zeit"] = time.time()
+
+        threading.Thread(target=ausfuehren, daemon=True).start()
+
+    def starten(self, app_id):
+        app = self.app(app_id)
+        self.prozesse.starten(app, self.ordner(app), self.konfig)
+
+    def stoppen(self, app_id):
+        self.prozesse.stoppen(app_id)
+
+    def neustarten(self, app_id):
+        self.stoppen(app_id)
+        self.starten(app_id)
+
+    def aktualisieren(self, app_id):
+        app = self.app(app_id)
+        ordner = self.ordner(app)
+        if not ordner:
+            raise ValueError("Die App ist noch nicht installiert.")
+
+        def arbeit(melden):
+            lief = self.prozesse.laeuft(app_id)
+            if lief:
+                melden("Stoppe die App …")
+                self.prozesse.stoppen(app_id)
+            try:
+                text = aktualisieren.aktualisieren(app, ordner, melden)
+            finally:
+                if lief:
+                    melden("Starte die App wieder …")
+                    self.prozesse.starten(app, ordner, self.konfig)
+            self.versionen[app_id] = aktualisieren.vergleich(app, ordner)
+            return text
+
+        self.auftrag(app_id, "Aktualisieren", arbeit)
+
+    def installieren(self, app_id):
+        app = self.app(app_id)
+        if self.ordner(app) and einstellungen.ist_app_ordner(app, self.ordner(app)):
+            raise ValueError("Die App ist schon installiert.")
+        if app.get("ordner_fest"):
+            ziel = einstellungen.pfad_bereinigen(app["ordner_fest"])
+        else:
+            ziel = os.path.join(self.apps_ordner, app["ordnernamen"][0])
+        if os.path.isdir(ziel) and os.listdir(ziel):
+            raise ValueError(f"Der Ordner {ziel} ist nicht leer.")
+
+        def arbeit(melden):
+            text = aktualisieren.aktualisieren(app, ziel, melden)
+            if not app.get("ordner_fest"):
+                self.konfig.app_setzen(app_id, ordner=ziel)
+            self.versionen[app_id] = aktualisieren.vergleich(app, ziel)
+            return f"Installiert nach {ziel}. {text}"
+
+        self.auftrag(app_id, "Installieren", arbeit)
+
+    def versionen_pruefen(self, app_ids=None, frisch=True):
+        apps = [a for a in self.konfig.alle_apps() if a.get("repo") and a.get("update")]
+        if app_ids:
+            apps = [a for a in apps if a["id"] in app_ids]
+
+        def pruefen():
+            for app in apps:
+                ordner = self.ordner(app)
+                if ordner and einstellungen.ist_app_ordner(app, ordner):
+                    self.versionen[app["id"]] = dict(aktualisieren.vergleich(app, ordner, frisch),
+                                                     geprueft=time.time())
+                else:
+                    try:
+                        neu = aktualisieren.neuester_stand(app, frisch)
+                        self.versionen[app["id"]] = {"neu": {"version": neu["version"], "datum": neu["datum"]},
+                                                     "installiert": None, "geprueft": time.time()}
+                    except aktualisieren.UpdateFehler as fehler:
+                        self.versionen[app["id"]] = {"fehler": str(fehler), "geprueft": time.time()}
+
+        threading.Thread(target=pruefen, daemon=True).start()
+
+    def einstellungen_lesen(self, app_id):
+        app = self.app(app_id)
+        ordner = self.ordner(app)
+        werte = self.konfig.app_werte(app_id)
+        return {
+            "id": app_id, "name": app["name"], "eigene": app["eigene"],
+            "eintrag": app.get("eintrag"),
+            "ordner": "" if app["eigene"] else (werte.get("ordner") or ordner or ""),
+            "ordner_gefunden": ordner, "art": app["art"],
+            "sichtbar": self.sichtbar(app), "mitstarten": werte.get("mitstarten", False),
+            "felder": einstellungen.formular(app, ordner, self.konfig) if ordner else [],
+            "hinweis": app.get("hinweis_einstellungen", ""),
+        }
+
+    def einstellungen_speichern(self, app_id, daten):
+        app = self.app(app_id)
+        if not app["eigene"] and "ordner" in daten:
+            pfad = einstellungen.pfad_bereinigen(daten.get("ordner"))
+            if pfad:
+                if not einstellungen.ist_app_ordner(app, pfad):
+                    raise ValueError(f"In „{pfad}“ liegt nicht die {app['name']}.")
+                self.konfig.app_setzen(app_id, ordner=pfad)
+            else:
+                self.konfig.app_setzen(app_id, ordner=None)
+        extra = {}
+        if "sichtbar" in daten:
+            extra["sichtbar"] = bool(daten["sichtbar"])
+        if "mitstarten" in daten and app["art"] == "server":
+            extra["mitstarten"] = bool(daten["mitstarten"])
+        if extra:
+            self.konfig.app_setzen(app_id, **extra)
+        if daten.get("werte"):
+            einstellungen.speichern(app, self.ordner(app), self.konfig, daten["werte"])
+
+    def eigene_app_speichern(self, daten):
+        app_id = self.konfig.eigene_app_speichern(daten)
+        if not daten.get("id"):
+            self.konfig.app_setzen(app_id, sichtbar=True)
+        return app_id
+
+    def eigene_app_entfernen(self, app_id):
+        self.prozesse.stoppen(app_id)
+        self.konfig.eigene_app_entfernen(app_id)
+
+    def zentrale_speichern(self, daten):
+        werte = {}
+        if "name" in daten:
+            name = str(daten["name"]).strip()[:80]
+            if not name:
+                raise ValueError("Bitte einen Namen für die Startseite eintragen.")
+            werte["name"] = name
+        if "untertitel" in daten:
+            werte["untertitel"] = str(daten["untertitel"]).strip()[:160]
+        if "thema" in daten:
+            if daten["thema"] not in THEMEN:
+                raise ValueError("Unbekanntes Farb-Thema.")
+            werte["thema"] = daten["thema"]
+        if "modus" in daten:
+            if daten["modus"] not in MODI:
+                raise ValueError("Unbekannte Helligkeit.")
+            werte["modus"] = daten["modus"]
+        if "verwaltung_im_netz" in daten:
+            werte["verwaltung_im_netz"] = bool(daten["verwaltung_im_netz"])
+        if "reihenfolge" in daten and isinstance(daten["reihenfolge"], list):
+            werte["reihenfolge"] = [str(x) for x in daten["reihenfolge"]][:100]
+        if werte:
+            self.konfig.zentrale_setzen(**werte)
+        if daten.get("neues_passwort"):
+            self.konto.passwort_setzen(daten["neues_passwort"])
+
+    def mitstarten(self):
+        for app in self.konfig.alle_apps():
+            if app["art"] == "server" and self.konfig.app_werte(app["id"]).get("mitstarten"):
+                try:
+                    self.starten(app["id"])
+                    print(f"  ✓ {app['name']} gestartet")
+                except (ValueError, LookupError) as fehler:
+                    print(f"  ✗ {app['name']}: {fehler}")
+
+    def statische_datei(self, app_id, pfad):
+        """Pfad einer Datei einer statischen App, oder None."""
+        try:
+            app = self.app(app_id)
+        except LookupError:
+            return None
+        if app["art"] != "statisch":
+            return None
+        ordner = self.ordner(app)
+        if not ordner:
+            return None
+        return _sicher_im_ordner(ordner, pfad)
+
+
+def _sicher_im_ordner(ordner, pfad):
+    ordner = os.path.realpath(ordner)
+    ziel = os.path.realpath(os.path.join(ordner, *[t for t in pfad.split("/") if t]))
+    basis, kandidat = os.path.normcase(ordner), os.path.normcase(ziel)
+    if kandidat != basis and not kandidat.startswith(basis.rstrip(os.sep) + os.sep):
+        return None
+    if os.path.isdir(ziel):
+        ziel = os.path.join(ziel, "index.html")
+    return ziel if os.path.isfile(ziel) else None
+
+
+# ---------- HTTP ----------
+
+AKTIONEN = {
+    "starten": "starten", "stoppen": "stoppen", "neustarten": "neustarten",
+    "aktualisieren": "aktualisieren", "installieren": "installieren",
+}
+
+
+class Anfrage(http.server.BaseHTTPRequestHandler):
+    zentrale = None  # wird in erstellen() gesetzt
+    server_version = "Schulapp-Zentrale"
+    sys_version = ""
+
+    def log_message(self, format, *args):  # noqa: A002 – Name aus der Basisklasse
+        pass
+
+    # ---- Antworten ----
+
+    def senden(self, status, inhalt, typ="application/json; charset=utf-8", kopf=None):
+        if isinstance(inhalt, (dict, list)):
+            inhalt = json.dumps(inhalt, ensure_ascii=False).encode("utf-8")
+        elif isinstance(inhalt, str):
+            inhalt = inhalt.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", typ)
+        self.send_header("Content-Length", str(len(inhalt)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for name, wert in (kopf or {}).items():
+            self.send_header(name, wert)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(inhalt)
+
+    def fehler(self, status, text):
+        self.senden(status, {"fehler": text})
+
+    def datei(self, pfad, rahmen=True):
+        if not pfad or not os.path.isfile(pfad):
+            return self.fehler(404, "Nicht gefunden.")
+        typ = mimetypes.guess_type(pfad)[0] or "application/octet-stream"
+        if typ.startswith("text/") or typ in ("application/json", "image/svg+xml"):
+            typ += "; charset=utf-8"
+        with open(pfad, "rb") as d:
+            inhalt = d.read()
+        kopf = {"X-Frame-Options": "DENY"} if rahmen else {}
+        self.senden(200, inhalt, typ, kopf)
+
+    def umleiten(self, ziel):
+        self.send_response(303)
+        self.send_header("Location", ziel)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # ---- Wer fragt? ----
+
+    @property
+    def lokal(self):
+        return ist_lokal(self.client_address[0])
+
+    @property
+    def host(self):
+        host = (self.headers.get("Host") or "").strip()
+        if host.startswith("["):
+            host = host.split("]")[0] + "]"
+        else:
+            host = host.split(":")[0]
+        if not re.match(r"^[\w.\-\[\]:]+$", host):
+            return lan_adresse()
+        return host
+
+    def sitzung(self):
+        roh = self.headers.get("Cookie")
+        if not roh:
+            return None
+        try:
+            keks = cookies.SimpleCookie(roh)
+        except cookies.CookieError:
+            return None
+        return keks[COOKIE].value if COOKIE in keks else None
+
+    def verwaltung_erlaubt(self):
+        return self.lokal or self.zentrale.konfig.zentrale.get("verwaltung_im_netz", False)
+
+    def angemeldet(self):
+        return self.verwaltung_erlaubt() and self.zentrale.konto.gueltig(self.sitzung())
+
+    def koerper(self):
+        laenge = int(self.headers.get("Content-Length") or 0)
+        if laenge > MAX_KOERPER:
+            raise ValueError("Anfrage zu groß.")
+        roh = self.rfile.read(laenge) if laenge else b"{}"
+        daten = json.loads(roh.decode("utf-8") or "{}")
+        if not isinstance(daten, dict):
+            raise ValueError("Ungültige Anfrage.")
+        return daten
+
+    def keks_setzen(self, token):
+        return {"Set-Cookie": f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200"}
+
+    # ---- GET ----
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        pfad = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        z = self.zentrale
+        if pfad in ("/", "/index.html"):
+            return self.datei(os.path.join(z.web, "index.html"))
+        if pfad == "/api/startseite":
+            return self.senden(200, z.startseite(self.host))
+        if pfad in ("/verwaltung", "/verwaltung/"):
+            if not self.verwaltung_erlaubt():
+                return self.datei(os.path.join(z.web, "nur-am-lehrer-pc.html"))
+            if not z.konto.eingerichtet:
+                seite = "einrichten.html" if self.lokal else "nur-am-lehrer-pc.html"
+                return self.datei(os.path.join(z.web, seite))
+            if not self.angemeldet():
+                return self.datei(os.path.join(z.web, "anmelden.html"))
+            return self.datei(os.path.join(z.web, "verwaltung.html"))
+        m = re.match(r"^/apps/([a-z0-9-]+)(/.*)?$", pfad)
+        if m:
+            if not m.group(2):
+                return self.umleiten(f"/apps/{m.group(1)}/")
+            return self.datei(z.statische_datei(m.group(1), m.group(2)), rahmen=False)
+        if pfad.startswith("/api/"):
+            if not self.angemeldet():
+                return self.fehler(401, "Bitte anmelden.")
+            return self.api_get(pfad)
+        if re.match(r"^/(css|js|bilder)/[\w.\-/]+$", pfad) or pfad == "/favicon.svg":
+            return self.datei(_sicher_im_ordner(z.web, pfad))
+        return self.fehler(404, "Nicht gefunden.")
+
+    def api_get(self, pfad):
+        z = self.zentrale
+        try:
+            if pfad == "/api/verwaltung":
+                return self.senden(200, z.uebersicht(self.host))
+            m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll)$", pfad)
+            if m:
+                if m.group(2) == "protokoll":
+                    z.app(m.group(1))
+                    return self.senden(200, {"text": z.prozesse.log_ende(m.group(1), 200)})
+                return self.senden(200, z.einstellungen_lesen(m.group(1)))
+        except LookupError as fehler:
+            return self.fehler(404, str(fehler))
+        return self.fehler(404, "Nicht gefunden.")
+
+    # ---- POST ----
+
+    def do_POST(self):
+        pfad = urllib.parse.urlsplit(self.path).path
+        z = self.zentrale
+        if self.headers.get(KOPF) != "1":
+            return self.fehler(403, "Anfrage abgelehnt.")
+        if not self.verwaltung_erlaubt():
+            return self.fehler(403, "Die Verwaltung geht nur am Lehrer-PC.")
+        try:
+            daten = self.koerper()
+        except ValueError:
+            return self.fehler(400, "Ungültige Anfrage.")
+        try:
+            if pfad == "/api/einrichten":
+                if z.konto.eingerichtet or not self.lokal:
+                    return self.fehler(403, "Das Passwort ist schon festgelegt.")
+                z.konto.passwort_setzen(daten.get("passwort", ""))
+                return self.senden(200, {"ok": True}, kopf=self.keks_setzen(z.konto.sitzung_neu()))
+            if pfad == "/api/anmelden":
+                token = z.konto.anmelden(daten.get("passwort", ""), self.client_address[0])
+                return self.senden(200, {"ok": True}, kopf=self.keks_setzen(token))
+            if not self.angemeldet():
+                return self.fehler(401, "Bitte anmelden.")
+            if pfad == "/api/abmelden":
+                z.konto.abmelden(self.sitzung())
+                return self.senden(200, {"ok": True}, kopf={"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
+            if pfad == "/api/zentrale":
+                z.zentrale_speichern(daten)
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/versionen":
+                z.versionen_pruefen()
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/eigene-apps":
+                return self.senden(200, {"id": z.eigene_app_speichern(daten)})
+            m = re.match(r"^/api/apps/([a-z0-9-]+)/([a-z]+)$", pfad)
+            if m:
+                app_id, aktion = m.groups()
+                if aktion in AKTIONEN:
+                    getattr(z, AKTIONEN[aktion])(app_id)
+                elif aktion == "einstellungen":
+                    z.einstellungen_speichern(app_id, daten)
+                elif aktion == "entfernen":
+                    z.eigene_app_entfernen(app_id)
+                else:
+                    return self.fehler(404, "Unbekannte Aktion.")
+                return self.senden(200, {"ok": True})
+        except LookupError as fehler:
+            return self.fehler(404, str(fehler))
+        except ValueError as fehler:
+            return self.fehler(400, str(fehler))
+        return self.fehler(404, "Nicht gefunden.")
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    # Unter Windows hieße SO_REUSEADDR: Ein zweites Programm darf denselben Port
+    # belegen. Dann liefe die Zentrale doppelt, ohne Fehlermeldung.
+    allow_reuse_address = os.name != "nt"
+
+
+def erstellen(zentrale, port, host="0.0.0.0"):
+    handler = type("ZentraleAnfrage", (Anfrage,), {"zentrale": zentrale})
+    return Server((host, port), handler)

@@ -1,0 +1,390 @@
+"""Tests der Schulapp-Zentrale. Aufruf im Hauptordner:  python3 -m unittest -v"""
+
+import io
+import json
+import os
+import shutil
+import socket
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, prozesse, server  # noqa: E402
+
+BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def freier_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class DateienTest(unittest.TestCase):
+    def test_ini_behaelt_kommentare_und_ergaenzt(self):
+        text = "# Kopf\n[Website]\n# Name\nname = Alt\n\n[Markierungen]\nkategorien =\n"
+        neu = dateien.ini_setzen(text, {("Website", "name"): "Neu", ("Website", "port"): "8002"})
+        self.assertIn("# Kopf", neu)
+        self.assertIn("name = Neu", neu)
+        self.assertLess(neu.index("port = 8002"), neu.index("[Markierungen]"))
+        self.assertEqual(dateien.ini_lesen(neu)[("Website", "port")], "8002")
+
+    def test_ini_legt_fehlenden_abschnitt_an(self):
+        neu = dateien.ini_setzen("", {("Website", "name"): "X"})
+        self.assertEqual(dateien.ini_lesen(neu)[("Website", "name")], "X")
+
+    def test_env_setzen_und_entfernen(self):
+        text = "# Kommentar\nPORT=8000\nLAN_ADRESSE=1.2.3.4\n"
+        neu = dateien.env_setzen(text, {"PORT": "8002", "LAN_ADRESSE": None, "ADMIN_PASSWORD": "'x'"})
+        self.assertEqual(dateien.env_lesen(neu), {"PORT": "8002", "ADMIN_PASSWORD": "x"})
+        self.assertIn("# Kommentar", neu)
+
+    def test_env_wert_lehnt_gefaehrliches_ab(self):
+        with self.assertRaises(ValueError):
+            dateien.env_wert("a'b")
+        with self.assertRaises(ValueError):
+            dateien.env_wert("${HOME}")
+
+    def test_txt(self):
+        text = "# Port\nport = 8080 # Standard\n"
+        neu = dateien.txt_setzen(text, {"port": "8090", "passwort": "aus"})
+        self.assertEqual(dateien.txt_lesen(neu), {"port": "8090", "passwort": "aus"})
+
+
+class EinstellungenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.konfig = konfig.Konfig(os.path.join(self.tmp, "z.json"))
+
+    def app_ordner(self, name, datei):
+        pfad = os.path.join(self.tmp, name)
+        os.makedirs(pfad)
+        open(os.path.join(pfad, datei), "w").close()
+        return pfad
+
+    def test_ordner_wird_gefunden_auch_mit_main(self):
+        pfad = self.app_ordner("zeitstrahl-werkstatt-main", "server.js")
+        app = katalog.NACH_ID["zeitstrahl-werkstatt"]
+        self.assertEqual(einstellungen.ordner_suchen(app, [self.tmp]), pfad)
+
+    def test_zeitstrahl_passwort_passt_zu_node(self):
+        wert = einstellungen.zeitstrahl_hash("geheim123")
+        art, salt, hash_ = wert.split(":")
+        self.assertEqual(art, "scrypt")
+        self.assertEqual(len(salt), 32)
+        self.assertEqual(len(hash_), 64)
+        if shutil.which("node"):
+            import subprocess
+            js = ("const c=require('crypto');"
+                  f"process.stdout.write(c.scryptSync('geheim123','{salt}',32).toString('hex'))")
+            self.assertEqual(subprocess.run(["node", "-e", js], capture_output=True, text=True).stdout, hash_)
+
+    def test_challenge_env_wird_angelegt(self):
+        app = katalog.NACH_ID["challenge-plattform"]
+        ordner = self.app_ordner("challenge_plattform", "starter.py")
+        with open(os.path.join(ordner, ".env.example"), "w") as d:
+            d.write("SECRET_KEY=change-this\nADMIN_PASSWORD=\"change-this-password\"\n# PORT=8000\n")
+        self.assertIsNotNone(einstellungen.startbereit(app, ordner, self.konfig))
+        einstellungen.speichern(app, ordner, self.konfig, {"admin_passwort": "langesPasswort", "port": "8002"})
+        werte = dateien.env_lesen(dateien.lesen(os.path.join(ordner, ".env")))
+        self.assertEqual(werte["ADMIN_PASSWORD"], "langesPasswort")
+        self.assertEqual(werte["PORT"], "8002")
+        self.assertGreaterEqual(len(werte["SECRET_KEY"]), 32)
+        self.assertIsNone(einstellungen.startbereit(app, ordner, self.konfig))
+        self.assertEqual(einstellungen.port(app, ordner, self.konfig), 8002)
+
+    def test_kurzes_passwort_abgelehnt(self):
+        app = katalog.NACH_ID["challenge-plattform"]
+        ordner = self.app_ordner("challenge_plattform", "starter.py")
+        with self.assertRaises(ValueError):
+            einstellungen.speichern(app, ordner, self.konfig, {"admin_passwort": "kurz"})
+
+    def test_formular_zeigt_keine_passwoerter(self):
+        app = katalog.NACH_ID["zeitstrahl-werkstatt"]
+        ordner = self.app_ordner("zeitstrahl-werkstatt", "server.js")
+        einstellungen.speichern(app, ordner, self.konfig, {"passwort": "geheim123"})
+        feld = [f for f in einstellungen.formular(app, ordner, self.konfig) if f["name"] == "passwort"][0]
+        self.assertEqual(feld["wert"], "")
+        self.assertTrue(feld["gesetzt"])
+
+
+class PlattformTest(unittest.TestCase):
+    """Was unter Windows und auf dem Mac anders ist."""
+
+    def test_pfad_mit_anfuehrungszeichen(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        self.assertEqual(einstellungen.pfad_bereinigen(f'"{tmp}"'), os.path.abspath(tmp))
+        self.assertEqual(einstellungen.pfad_bereinigen("  "), "")
+
+    def test_befehl_unter_windows(self):
+        alt = prozesse.WINDOWS
+        prozesse.WINDOWS = True
+        try:
+            teile = prozesse._befehl_zerlegen(r'"C:\Program Files\nodejs\node.exe" server.js --port 8090')
+        finally:
+            prozesse.WINDOWS = alt
+        self.assertEqual(teile, [r"C:\Program Files\nodejs\node.exe", "server.js", "--port", "8090"])
+
+    def test_python_finden(self):
+        self.assertEqual(prozesse.python_finden((3, 9)), [sys.executable])
+        with self.assertRaises(ValueError):
+            prozesse.python_finden((3, 99))
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js fehlt")
+    def test_zeitstrahl_hash_ohne_scrypt_in_python(self):
+        import hashlib
+        from unittest import mock
+        with mock.patch.object(hashlib, "scrypt", create=True) as attrappe:
+            del hashlib.scrypt
+            wert = einstellungen.zeitstrahl_hash("Über-geheim")
+        attrappe.assert_not_called()
+        _, salt, hash_ = wert.split(":")
+        if hasattr(hashlib, "scrypt"):
+            erwartet = hashlib.scrypt("Über-geheim".encode(), salt=salt.encode(), n=16384, r=8, p=1, dklen=32).hex()
+            self.assertEqual(hash_, erwartet)
+
+
+class EigeneAppsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.konfig = konfig.Konfig(os.path.join(self.tmp, "z.json"))
+
+    def test_link(self):
+        app_id = self.konfig.eigene_app_speichern({"art": "link", "name": "Übungs-Seite", "url": "https://example.org"})
+        self.assertEqual(app_id, "uebungs-seite")
+        self.assertEqual(self.konfig.app(app_id)["art"], "link")
+
+    def test_pruefungen(self):
+        for falsch in (
+            {"art": "link", "name": "A", "url": "javascript:alert(1)"},
+            {"art": "nix", "name": "A"},
+            {"art": "server", "name": "A", "ordner": "/x", "befehl": "x", "port": "99999"},
+            {"art": "ordner", "name": "A", "ordner": "/x", "startdatei": "../geheim.html"},
+            {"art": "ordner", "name": "", "ordner": "/x"},
+        ):
+            with self.subTest(falsch=falsch), self.assertRaises(ValueError):
+                self.konfig.eigene_app_speichern(falsch)
+
+    def test_repo_als_link(self):
+        app_id = self.konfig.eigene_app_speichern({"art": "ordner", "name": "A", "ordner": "/x",
+                                                   "repo": "https://github.com/Obi-Wahn/test.git"})
+        self.assertEqual(self.konfig.app(app_id)["repo"], "Obi-Wahn/test")
+
+    def test_entfernen_nur_eigene(self):
+        app_id = self.konfig.eigene_app_speichern({"art": "link", "name": "A", "url": "https://a.de"})
+        self.konfig.eigene_app_entfernen(app_id)
+        self.assertIsNone(self.konfig.app(app_id))
+        with self.assertRaises(ValueError):
+            self.konfig.eigene_app_entfernen("netzwerkstatt")
+
+    def test_ids_eindeutig(self):
+        a = self.konfig.eigene_app_speichern({"art": "link", "name": "Maus Training", "url": "https://a.de"})
+        self.assertEqual(a, "maus-training-2")
+
+
+class AktualisierenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def zip_bauen(self, dateien_):
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w") as z:
+            for name, inhalt in dateien_.items():
+                z.writestr(name, inhalt)
+        return puffer.getvalue()
+
+    def test_entpacken_und_geschuetzte_dateien(self):
+        ziel = os.path.join(self.tmp, "app")
+        os.makedirs(os.path.join(ziel, "daten"))
+        with open(os.path.join(ziel, "daten", "schueler.json"), "w") as d:
+            d.write("WICHTIG")
+        with open(os.path.join(ziel, "einstellungen.txt"), "w") as d:
+            d.write("port = 9000")
+        paket = self.zip_bauen({"repo-abc/server.js": "neu", "repo-abc/daten/schueler.json": "LEER",
+                                "repo-abc/einstellungen.txt": "port = 8080", "repo-abc/js/a.js": "x"})
+        entpackt = aktualisieren.entpacken(paket, os.path.join(self.tmp, "x"))
+        anzahl = aktualisieren.einspielen(entpackt, ziel, ["daten", "einstellungen.txt"])
+        self.assertEqual(anzahl, 2)
+        self.assertEqual(dateien.lesen(os.path.join(ziel, "daten", "schueler.json")), "WICHTIG")
+        self.assertEqual(dateien.lesen(os.path.join(ziel, "einstellungen.txt")), "port = 9000")
+        self.assertEqual(dateien.lesen(os.path.join(ziel, "server.js")), "neu")
+
+    def test_unsichere_pfade(self):
+        for name in ("../boese.txt", "/etc/boese", "a/../../boese", "C:/boese"):
+            with self.subTest(name=name), self.assertRaises(aktualisieren.UpdateFehler):
+                aktualisieren.entpacken(self.zip_bauen({name: "x"}), os.path.join(self.tmp, name.replace("/", "_")))
+
+    def test_tar_mit_ausfuehrrechten_und_ohne_links(self):
+        puffer = io.BytesIO()
+        with tarfile.open(fileobj=puffer, mode="w:gz") as t:
+            info = tarfile.TarInfo("Paket/netzwerkstatt")
+            info.size, info.mode = 3, 0o755
+            t.addfile(info, io.BytesIO(b"bin"))
+            link = tarfile.TarInfo("Paket/link")
+            link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            t.addfile(link)
+        inhalt = aktualisieren.entpacken(puffer.getvalue(), self.tmp)
+        self.assertTrue(os.access(os.path.join(inhalt, "netzwerkstatt"), os.X_OK))
+        self.assertFalse(os.path.lexists(os.path.join(inhalt, "link")))
+
+    def test_stand_aus_stand_txt(self):
+        with open(os.path.join(self.tmp, "stand.txt"), "w") as d:
+            d.write("beschreibung: v1.5.1-3-gabc\ndatum: 2026-09-27\n")
+        stand = aktualisieren.installierter_stand(katalog.NACH_ID["challenge-plattform"], self.tmp)
+        self.assertEqual(stand["version"], "v1.5.1")
+
+
+class AdminUndThemenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+
+    def test_admin_adressen_der_eingebauten_apps(self):
+        ordner = os.path.join(self.tmp, "nw")
+        os.makedirs(ordner)
+        self.zentrale.konfig.app_setzen("netzwerkstatt", ordner=ordner, port="8085")
+        app = self.zentrale.app("netzwerkstatt")
+        self.assertEqual(self.zentrale.admin_adresse(app, "localhost"), "http://localhost:8085/lehrer")
+        self.assertIsNone(self.zentrale.admin_adresse(self.zentrale.app("maus-training"), "localhost"))
+
+    def test_admin_eigener_apps(self):
+        z = self.zentrale
+        a = z.eigene_app_speichern({"art": "link", "name": "L", "url": "https://a.de", "admin": "https://a.de/admin"})
+        self.assertEqual(z.admin_adresse(z.app(a), "h"), "https://a.de/admin")
+        s = z.eigene_app_speichern({"art": "server", "name": "S", "ordner": self.tmp, "befehl": "x",
+                                    "port": 9001, "admin": "/verwaltung"})
+        self.assertEqual(z.admin_adresse(z.app(s), "h"), "http://h:9001/verwaltung")
+        for falsch in ("javascript:alert(1)", "/../geheim"):
+            with self.subTest(falsch=falsch), self.assertRaises(ValueError):
+                z.eigene_app_speichern({"art": "server", "name": "T", "ordner": self.tmp, "befehl": "x",
+                                        "port": 9002, "admin": falsch})
+
+    def test_themen(self):
+        self.zentrale.zentrale_speichern({"thema": "ozean", "modus": "dunkel"})
+        seite = self.zentrale.startseite("localhost")
+        self.assertEqual((seite["thema"], seite["modus"]), ("ozean", "dunkel"))
+        for falsch in ({"thema": "pink"}, {"modus": "grell"}):
+            with self.subTest(falsch=falsch), self.assertRaises(ValueError):
+                self.zentrale.zentrale_speichern(falsch)
+
+
+class KontoTest(unittest.TestCase):
+    def test_hash(self):
+        h = konto.hash_bilden("geheim1")
+        self.assertTrue(konto.hash_pruefen("geheim1", h))
+        self.assertFalse(konto.hash_pruefen("geheim2", h))
+        self.assertFalse(konto.hash_pruefen("x", "kaputt"))
+
+    def test_sperre_nach_fehlversuchen(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        k = konto.Konto(konfig.Konfig(os.path.join(tmp, "z.json")))
+        k.passwort_setzen("geheim1")
+        for _ in range(konto.SPERRE_VERSUCHE):
+            with self.assertRaises(ValueError):
+                k.anmelden("falsch", "1.2.3.4")
+        with self.assertRaisesRegex(ValueError, "warten"):
+            k.anmelden("geheim1", "1.2.3.4")
+        self.assertTrue(k.gueltig(k.anmelden("geheim1", "5.6.7.8")))
+
+
+class ServerTest(unittest.TestCase):
+    """Startet die Zentrale wirklich, mit einer kleinen eigenen Server-App."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.zentrale.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
+        self.port = freier_port()
+        self.zentrale.port = self.port
+        self.httpd = server.erstellen(self.zentrale, self.port, "127.0.0.1")
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.shutdown)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.zentrale.prozesse.alle_stoppen)
+        self.oeffner = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(),
+                                                   urllib.request.ProxyHandler({}))
+
+    def anfrage(self, pfad, daten=None, kopf=True):
+        url = f"http://127.0.0.1:{self.port}{pfad}"
+        if daten is None:
+            req = urllib.request.Request(url)
+        else:
+            req = urllib.request.Request(url, data=json.dumps(daten).encode(),
+                                         headers={"Content-Type": "application/json", **({"X-Zentrale": "1"} if kopf else {})})
+        try:
+            with self.oeffner.open(req) as antwort:
+                return antwort.status, antwort.read()
+        except urllib.error.HTTPError as fehler:
+            return fehler.code, fehler.read()
+
+    def test_ablauf(self):
+        # Ohne Anmeldung keine Verwaltung
+        self.assertEqual(self.anfrage("/api/verwaltung")[0], 401)
+        self.assertIn(b"Willkommen", self.anfrage("/verwaltung")[1])
+        # Ohne eigenen Kopf keine Änderung (Schutz vor fremden Webseiten)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"}, kopf=False)[0], 403)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "anderes1"})[0], 403)
+        self.assertEqual(self.anfrage("/api/verwaltung")[0], 200)
+
+        # Eigene Server-App anlegen und starten
+        ordner = os.path.join(self.tmp, "seite")
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "index.html"), "w") as d:
+            d.write("Hallo")
+        app_port = freier_port()
+        status, inhalt = self.anfrage("/api/eigene-apps", {
+            "art": "server", "name": "Mini", "ordner": ordner, "port": app_port,
+            "befehl": f"python -m http.server {app_port} --bind 127.0.0.1"})
+        self.assertEqual(status, 200, inhalt)
+        app_id = json.loads(inhalt)["id"]
+        # Gestoppt: nicht auf der Startseite
+        startseite = json.loads(self.anfrage("/api/startseite")[1])
+        self.assertNotIn(app_id, [a["id"] for a in startseite["apps"]])
+
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/starten", {})[0], 200)
+        for _ in range(50):
+            if prozesse.port_belegt(app_port):
+                break
+            time.sleep(0.1)
+        startseite = json.loads(self.anfrage("/api/startseite")[1])
+        eintrag = [a for a in startseite["apps"] if a["id"] == app_id][0]
+        self.assertEqual(eintrag["url"], f"http://127.0.0.1:{app_port}/")
+
+        # Ausblenden
+        self.anfrage(f"/api/apps/{app_id}/einstellungen", {"sichtbar": False})
+        startseite = json.loads(self.anfrage("/api/startseite")[1])
+        self.assertNotIn(app_id, [a["id"] for a in startseite["apps"]])
+
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/stoppen", {})[0], 200)
+        self.assertFalse(prozesse.port_belegt(app_port))
+
+    def test_statische_app_und_pfade(self):
+        ordner = os.path.join(self.tmp, "html")
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "start.html"), "w") as d:
+            d.write("Seite")
+        self.zentrale.konfig.eigene_app_speichern({"art": "ordner", "name": "Html", "ordner": ordner,
+                                                   "startdatei": "start.html"})
+        self.assertEqual(self.anfrage("/apps/html/start.html"), (200, b"Seite"))
+        self.assertEqual(self.anfrage("/apps/html/../../etc/passwd")[0], 404)
+        self.assertEqual(self.anfrage("/apps/html/%2e%2e/%2e%2e/etc/passwd")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

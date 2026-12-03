@@ -1,1 +1,114 @@
-Noch offen.
+# Schulapp-Zentrale
+
+**Eine Startseite für die Klasse und eine Verwaltung für die Lehrkraft, für alle Schul-Apps auf einem Rechner.**
+
+Die Zentrale läuft auf dem Rechner der Lehrkraft. Sie startet und stoppt die Apps, holt neue Versionen von GitHub, ändert ihre Einstellungen und zeigt den Schülerinnen und Schülern eine Startseite mit allen freigegebenen Apps. Die Apps selbst bleiben unverändert und lassen sich weiter auch ohne Zentrale nutzen.
+
+Eingebaut sind:
+
+| App | Art | Port |
+| --- | --- | --- |
+| [Maus-Training](https://github.com/Obi-Wahn/maus-training) | HTML-Datei, zeigt die Zentrale selbst an | – |
+| [Scratch-Anleitungen](https://github.com/Obi-Wahn/Scratch-Anleitungen-Website) | Python-Server | 8001 |
+| [Coding-Wettbewerb](https://github.com/Obi-Wahn/challenge_plattform) | Python/Flask | 8000 |
+| [NetzWerkstatt](https://github.com/Obi-Wahn/NetzWerkstatt) | Programm aus den Releases | 8081 |
+| [Zeitstrahl-Werkstatt](https://github.com/Obi-Wahn/zeitstrahl-werkstatt) | Node.js | 8080 |
+
+Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen, ohne Programmieren (siehe unten).
+
+## Einrichten (einmalig)
+
+1. **Python installieren**, falls noch nicht vorhanden: [python.org/downloads](https://www.python.org/downloads/). Python braucht auch der Coding-Wettbewerb. Für die Zeitstrahl-Werkstatt zusätzlich [Node.js](https://nodejs.org) (Version „LTS“).
+2. **Zentrale herunterladen:** auf GitHub **Code → Download ZIP**, entpacken, z. B. nach „Dokumente“.
+3. **Apps:** Liegen die Apps schon auf dem Rechner, am besten im selben Ordner wie die Zentrale (z. B. `Dokumente/zeitstrahl-werkstatt`, `Dokumente/schulapp-control-center`), findet die Zentrale sie von selbst. Fehlende Apps installiert sie per Knopfdruck von GitHub in ihren Unterordner `apps/`.
+
+## Starten
+
+Doppelklick auf
+
+- Windows: `starten-windows.bat`
+- Mac: `starten-mac.command` (beim ersten Mal: Rechtsklick → Öffnen)
+- Linux: `starten-linux.sh`
+
+oder in der Konsole `python3 starten.py` (Windows: `py starten.py`).
+
+**Windows:** Beim ersten Start fragt die Windows-Firewall, ob Python im Netzwerk erreichbar sein darf: **„Zugriff zulassen“**, sonst sehen die Schüler-Geräte die Startseite nicht. Dieselbe Frage kommt einmal für jede App (Node.js, NetzWerkstatt). Die Apps laufen ohne eigenes Konsolenfenster, ihre Ausgaben stehen im **Protokoll**.
+
+**Mac:** Beim ersten Mal Rechtsklick auf `starten-mac.command` → „Öffnen“ → „Öffnen“. Ab macOS 15 stattdessen in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“ klicken. Beim ersten Start fragt macOS, ob Python eingehende Verbindungen annehmen darf: **„Erlauben“**. Die NetzWerkstatt muss nicht mehr extra per Rechtsklick geöffnet werden; das übernimmt die Zentrale.
+
+Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8070/verwaltung`. Beim ersten Mal legt man dort ein Passwort für die Verwaltung fest. **Das Fenster während des Unterrichts offen lassen.** Wird es geschlossen, laufen die gestarteten Apps weiter; beim nächsten Start übernimmt die Zentrale sie wieder.
+
+## Für die Klasse
+
+Die Schülerinnen und Schüler öffnen die Adresse aus dem Fenster, z. B. `http://192.168.178.23:8070`. In der Verwaltung steht sie oben, mit **QR-Code für den Beamer**.
+
+Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sichtbar ist. Sie aktualisiert sich von selbst: Startet die Lehrkraft eine App, erscheint die Kachel nach wenigen Sekunden. Einstellen lässt sich auf der Startseite nichts.
+
+## Die Verwaltung
+
+Je App gibt es:
+
+- **Zustand:** läuft, gestoppt, abgebrochen, nicht installiert. „Läuft, aber nicht über die Zentrale gestartet“ heißt: Die App wurde von Hand gestartet. Sie erscheint trotzdem auf der Startseite, lässt sich aber nur in ihrem eigenen Fenster beenden.
+- **Starten, Stoppen, Neu starten.**
+- **Version und Updates:** installierte Version und ob es auf GitHub eine neuere gibt. **Updates prüfen** oben fragt GitHub sofort.
+- **Aktualisieren:** holt den neuesten Stand. Läuft die App, stoppt die Zentrale sie dafür und startet sie danach wieder.
+  - Mit git geholte Apps: `git pull --ff-only`.
+  - Als ZIP geholte Apps: Die Zentrale lädt den neuesten Stand (Hauptzweig, beim Coding-Wettbewerb das neueste Release, bei der NetzWerkstatt das Release-Paket für dieses System) und kopiert die Dateien in den Ordner. Daten und Einstellungsdateien der App werden dabei nie überschrieben, und es wird nichts gelöscht.
+- **Einstellungen:** Port, Name, Passwörter usw. Die Zentrale schreibt sie in die Datei, die die App selbst liest (`einstellungen.ini`, `.env`, `einstellungen.txt`). Bei der NetzWerkstatt gibt sie Port, Raumcode und ein neues Lehrer-Passwort beim Start mit.
+- **🔑 Admin-Bereich:** öffnet die Lehrkraft-Seite der App in einem neuen Tab: `/admin` beim Coding-Wettbewerb (mit Admin-Passwort), `/lehrer` bei der NetzWerkstatt und `/lehrkraft` bei der Zeitstrahl-Werkstatt (an diesem PC jeweils ohne Passwort), bei den Scratch-Anleitungen die Seite zum Markieren. Bei selbst ergänzten Apps lässt sich die Admin-Seite eintragen.
+- **Protokoll:** was die App ausgibt, z. B. Raumcode und Lehrer-Passwort der NetzWerkstatt oder Fehlermeldungen.
+- **Für Schüler sichtbar:** Kachel auf der Startseite zeigen oder nicht.
+- **Mitstarten:** die App beim Start der Zentrale gleich mitstarten.
+- **▲ ▼:** Reihenfolge der Kacheln.
+
+Unter **Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite, ein neues Passwort und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
+
+## Neue Apps ergänzen
+
+**＋ App hinzufügen** in der Verwaltung, dann eine von drei Arten wählen:
+
+| Art | Wofür | Was man einträgt |
+| --- | --- | --- |
+| 🔗 Link | Eine Website im Internet oder im Schulnetz | Link |
+| 📁 HTML-Ordner | Eine Web-App aus Dateien, ohne Server (wie das Maus-Training) | Ordner und Startdatei |
+| ⚙️ Eigener Server | Ein Programm, das einen Webserver startet | Ordner, Startbefehl (z. B. `python server.py`), Port, Seite für die Klasse |
+
+Dazu Name, Symbol (ein Emoji), eine kurze Beschreibung für die Kachel und auf Wunsch die Adresse des Admin-Bereichs (z. B. `/admin`). Bei HTML-Ordnern und eigenen Servern lässt sich ein GitHub-Repository (`Name/Projekt`) eintragen. Dann gibt es auch **Aktualisieren** und, solange der Ordner noch fehlt, **Von GitHub installieren**.
+
+Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rechner bleibt dabei erhalten.
+
+## Wenn etwas nicht klappt
+
+- **„Port … ist schon belegt“:** Läuft die App schon in einem eigenen Fenster? Dann dort beenden. Sonst unter „Einstellungen“ einen anderen Port eintragen. Die Verwaltung warnt, wenn zwei Apps denselben Port nutzen.
+- **„abgebrochen“:** Im **Protokoll** steht, warum.
+- **Coding-Wettbewerb startet nicht:** Unter „Einstellungen“ erst ein Admin-Passwort festlegen. Beim allerersten Start richtet sich die Plattform selbst ein; das braucht einmal Internet und dauert etwas.
+- **Zeitstrahl-Werkstatt:** braucht Node.js. Das Passwort für die Lehrkraft-Ansicht an anderen Geräten lässt sich unter „Einstellungen“ festlegen.
+- **Pfade unter Windows:** Im Explorer Rechtsklick auf den Ordner → „Als Pfad kopieren“ und einfügen; die Anführungszeichen dürfen stehen bleiben.
+- **Coding-Wettbewerb und Python-Version:** Die Plattform braucht Python 3.11 oder neuer. Läuft die Zentrale mit einem älteren Python (z. B. dem vorinstallierten auf dem Mac), sucht sie selbst ein passendes installiertes Python.
+- **Keine Verbindung zu GitHub:** Starten, Stoppen und die Startseite gehen ohne Internet. Nur Aktualisieren und Installieren brauchen es.
+
+## Dateien
+
+```
+starten.py                     Startet die Zentrale
+starten-*.bat/.command/.sh     Startdateien zum Doppelklicken
+zentrale/katalog.py            Die eingebauten Apps: Start, Einstellungen, Update-Weg, geschützte Dateien
+zentrale/server.py             Webserver: Startseite, Verwaltung, Schnittstelle
+zentrale/prozesse.py           Apps starten, stoppen, wieder übernehmen
+zentrale/aktualisieren.py      Versionen vergleichen, von GitHub installieren und aktualisieren
+zentrale/einstellungen.py      Einstellungen der Apps lesen und schreiben
+zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Kommentare zu verlieren
+zentrale/konfig.py             Eigene Einstellungen und selbst ergänzte Apps
+zentrale/konto.py              Passwort und Anmeldung der Verwaltung
+web/                           Startseite und Verwaltung (HTML, CSS, JavaScript)
+tests/                         Tests:  python3 -m unittest -v
+zentrale-einstellungen.json    legt die Zentrale beim ersten Start an (nicht im Repository)
+logs/                          Protokolle der Apps (nicht im Repository)
+apps/                          von der Zentrale installierte Apps (nicht im Repository)
+```
+
+Die Zentrale braucht nur Python 3.9 oder neuer, keine weiteren Pakete. Sie läuft unter Windows, macOS und Linux; die Tests laufen auf GitHub auf allen drei Systemen. Der QR-Code stammt aus der NetzWerkstatt.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

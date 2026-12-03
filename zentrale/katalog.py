@@ -1,0 +1,173 @@
+"""Die Schul-Apps, die die Zentrale kennt.
+
+Für jede App steht hier, wie sie heißt, wo sie auf GitHub liegt, wie sie
+gestartet wird, wo ihre Einstellungen stehen und welche Dateien bei einem
+Update nie angefasst werden dürfen. Alles Weitere (Starten, Aktualisieren,
+Einstellungen schreiben) ist allgemein und liest nur diese Beschreibung.
+"""
+
+import platform
+import sys
+
+# Felder im Einstellungs-Formular:
+#   art "text" | "zahl" | "janein" | "passwort" (wird nie angezeigt, nur gesetzt)
+#   ort  wo der Wert steht:
+#        ("ini", Abschnitt, Schlüssel)  Datei aus App["einstellungen_datei"]
+#        ("env", Schlüssel)              .env der App
+#        ("txt", Schlüssel)              Zeilen „schluessel = wert“
+#        ("zentrale", Schlüssel)         nur in zentrale.ini (z. B. Startoptionen)
+
+
+def _netzwerkstatt_programm():
+    """Name der ausführbaren Datei aus dem Release-Paket für dieses System."""
+    if sys.platform.startswith("win"):
+        return "NetzWerkstatt.exe"
+    if sys.platform == "darwin":
+        return "netzwerkstatt-apple" if platform.machine() == "arm64" else "netzwerkstatt-intel"
+    return "netzwerkstatt"
+
+
+def _netzwerkstatt_paket():
+    if sys.platform.startswith("win"):
+        return "NetzWerkstatt-Windows.zip"
+    if sys.platform == "darwin":
+        return "NetzWerkstatt-Mac.zip"
+    return "NetzWerkstatt-Linux.tar.gz"
+
+
+APPS = [
+    {
+        "id": "maus-training",
+        "name": "Maus-Training",
+        "symbol": "🖱️",
+        "beschreibung": "Maus bewegen, klicken, ziehen und scrollen üben.",
+        "repo": "Obi-Wahn/maus-training",
+        "ordnernamen": ["maus-training"],
+        "erkennung": "Maus-Training.html",
+        # Kein eigener Server: Die Zentrale liefert die Datei selbst aus.
+        "art": "statisch",
+        "startseite": "Maus-Training.html",
+        "update": "zweig",
+        "geschuetzt": [],
+        "felder": [],
+    },
+    {
+        "id": "scratch-anleitungen",
+        "name": "Scratch-Anleitungen",
+        "symbol": "🐱",
+        "beschreibung": "Alle Scratch-Anleitungen der Programmier-AG nach Themen.",
+        "repo": "Obi-Wahn/Scratch-Anleitungen-Website",
+        "ordnernamen": ["Scratch-Anleitungen-Website", "scratch-anleitungen-website"],
+        "erkennung": "start_server.py",
+        "art": "server",
+        "befehl": "python",
+        "argumente": ["start_server.py"],
+        "einstellungen_datei": "einstellungen.ini",
+        "port": ("ini", "Website", "port"),
+        "standard_port": 8001,
+        "pfad_schueler": "/",
+        "pfad_lehrkraft": "/",
+        "admin": {"pfad": "/", "hinweis": "Kategorien mit dem Stern markieren geht nur an diesem PC."},
+        "update": "zweig",
+        "geschuetzt": ["data", "einstellungen.ini"],
+        "felder": [
+            {"name": "name", "titel": "Name der Website", "art": "text",
+             "ort": ("ini", "Website", "name")},
+            {"name": "port", "titel": "Port", "art": "zahl",
+             "ort": ("ini", "Website", "port")},
+            {"name": "browser", "titel": "Beim Start den Browser öffnen", "art": "janein",
+             "ort": ("ini", "Website", "browser_oeffnen")},
+        ],
+        "hinweis_einstellungen": "Die PDFs liegen nur lokal im Ordner „data“ der Website.",
+    },
+    {
+        "id": "challenge-plattform",
+        "name": "Coding-Wettbewerb",
+        "symbol": "🏆",
+        "beschreibung": "Coding-Challenges und Wettbewerbe im Team.",
+        "repo": "Obi-Wahn/challenge_plattform",
+        "ordnernamen": ["challenge_plattform", "challenge-plattform"],
+        "erkennung": "starter.py",
+        "art": "server",
+        "befehl": "python",
+        "mindest_python": (3, 11),
+        "argumente": ["starter.py", "--ohne-browser"],
+        "einstellungen_datei": ".env",
+        "port": ("env", "PORT"),
+        "standard_port": 8000,
+        "pfad_schueler": "/",
+        "pfad_lehrkraft": "/admin",
+        "admin": {"pfad": "/admin", "hinweis": "Anmelden mit dem Admin-Passwort aus den Einstellungen."},
+        "update": "release",
+        "geschuetzt": [".env", "data", "uploads", "logs", ".venv"],
+        "felder": [
+            {"name": "port", "titel": "Port", "art": "zahl", "ort": ("env", "PORT")},
+            {"name": "admin_passwort", "titel": "Admin-Passwort (mind. 8 Zeichen)",
+             "art": "passwort", "ort": ("env", "ADMIN_PASSWORD"), "min": 8},
+            {"name": "lan_adresse", "titel": "Adresse im Schulnetz (nur nötig ohne Router)",
+             "art": "text", "ort": ("env", "LAN_ADRESSE")},
+        ],
+        "hinweis_einstellungen": "Beim ersten Start richtet die Plattform sich selbst ein, dafür braucht es einmal Internet.",
+    },
+    {
+        "id": "netzwerkstatt",
+        "name": "NetzWerkstatt",
+        "symbol": "🌐",
+        "beschreibung": "Netzwerke bauen und den Datenpaketen zuschauen.",
+        "repo": "Obi-Wahn/NetzWerkstatt",
+        "ordnernamen": ["NetzWerkstatt", "netzwerkstatt", "NetzWerkstatt-Windows",
+                        "NetzWerkstatt-Linux", "NetzWerkstatt-Mac"],
+        "erkennung": None,  # Programmdatei je System, siehe programm()
+        "art": "server",
+        "befehl": "programm",
+        "programm": _netzwerkstatt_programm,
+        "release_paket": _netzwerkstatt_paket,
+        "argumente": ["-kein-browser"],
+        "port": ("zentrale", "port"),
+        # 8081 statt 8080, damit sie neben der Zeitstrahl-Werkstatt laufen kann
+        "standard_port": 8081,
+        "port_argument": "-port",
+        "pfad_schueler": "/",
+        "pfad_lehrkraft": "/lehrer",
+        "admin": {"pfad": "/lehrer", "hinweis": "An diesem PC ohne Passwort, sonst mit dem Lehrer-Passwort aus dem Protokoll."},
+        "update": "release_paket",
+        "geschuetzt": ["netzwerkstatt-daten.json"],
+        "felder": [
+            {"name": "port", "titel": "Port", "art": "zahl", "ort": ("zentrale", "port")},
+            {"name": "raumcode", "titel": "Fester Raumcode (leer = jedes Mal neu)",
+             "art": "text", "ort": ("zentrale", "raumcode"), "argument": "-raumcode"},
+            {"name": "passwort", "titel": "Neues Lehrer-Passwort (gilt ab dem nächsten Start)",
+             "art": "passwort", "ort": ("zentrale", "neues_passwort"),
+             "argument": "-passwort", "einmalig": True, "min": 4},
+        ],
+        "hinweis_einstellungen": "Raumcode und Lehrer-Passwort stehen nach dem Start im Protokoll der App.",
+    },
+    {
+        "id": "zeitstrahl-werkstatt",
+        "name": "Zeitstrahl-Werkstatt",
+        "symbol": "📜",
+        "beschreibung": "Zeitstrahlen für Geschichte und Religion bauen.",
+        "repo": "Obi-Wahn/zeitstrahl-werkstatt",
+        "ordnernamen": ["zeitstrahl-werkstatt"],
+        "erkennung": "server.js",
+        "art": "server",
+        "befehl": "node",
+        "argumente": ["server.js", "--kein-browser"],
+        "einstellungen_datei": "einstellungen.txt",
+        "port": ("txt", "port"),
+        "standard_port": 8080,
+        "pfad_schueler": "/",
+        "pfad_lehrkraft": "/lehrkraft",
+        "admin": {"pfad": "/lehrkraft", "hinweis": "An diesem PC ohne Passwort, an anderen Geräten mit dem Passwort aus den Einstellungen."},
+        "update": "zweig",
+        "geschuetzt": ["daten", "einstellungen.txt"],
+        "felder": [
+            {"name": "port", "titel": "Port", "art": "zahl", "ort": ("txt", "port")},
+            {"name": "passwort", "titel": "Passwort für die Lehrkraft-Ansicht an anderen Geräten (mind. 6 Zeichen)",
+             "art": "passwort", "ort": ("txt", "passwort"), "min": 6, "hash": "scrypt"},
+        ],
+        "hinweis_einstellungen": "Braucht Node.js auf diesem Rechner (nodejs.org, Version „LTS“).",
+    },
+]
+
+NACH_ID = {app["id"]: app for app in APPS}

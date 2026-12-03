@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schul-Apps</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/zentrale.css">
+<script src="/js/thema.js"></script>
+</head>
+<body>
+<header class="schueler-kopf">
+  <div>
+    <h1 id="name">Schul-Apps</h1>
+    <p id="untertitel" class="leise"></p>
+  </div>
+  <button id="qr-knopf" type="button" title="QR-Code zum Öffnen auf dem Tablet">▦ QR-Code</button>
+</header>
+<main>
+  <div id="kacheln" class="kacheln" aria-live="polite"></div>
+  <div id="leer" class="leer versteckt">
+    <div class="gross">💤</div>
+    <p>Gerade ist keine App freigegeben.<br>Deine Lehrkraft startet sie gleich.</p>
+  </div>
+</main>
+<footer class="fuss">Die Seite aktualisiert sich von selbst.</footer>
+
+<dialog id="qr-dialog">
+  <div class="inhalt qr-gross">
+    <div id="qr-bild"></div>
+    <div class="adresse" id="qr-adresse"></div>
+    <p class="leise">Mit der Kamera scannen oder die Adresse im Browser eintippen.</p>
+    <form method="dialog"><button class="haupt">Schließen</button></form>
+  </div>
+</dialog>
+
+<script src="/js/qr.js"></script>
+<script src="/js/schueler.js"></script>
+</body>
+</html>

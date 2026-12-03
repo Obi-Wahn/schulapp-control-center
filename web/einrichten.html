@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verwaltung einrichten</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/zentrale.css">
+<script src="/js/thema.js"></script>
+</head>
+<body>
+<main class="karte-mitte">
+  <h1>Willkommen in der Schulapp-Zentrale</h1>
+  <p class="leise">Lege ein Passwort für die Verwaltung fest. Damit kommen Schülerinnen und Schüler nicht in die Einstellungen, auch nicht an diesem PC.</p>
+  <form id="formular" data-ziel="/api/einrichten" data-wiederholen="1">
+    <label for="passwort">Neues Passwort (mind. 6 Zeichen)</label>
+    <input id="passwort" type="password" autocomplete="new-password" required minlength="6" autofocus>
+    <label for="passwort2">Noch einmal</label>
+    <input id="passwort2" type="password" autocomplete="new-password" required minlength="6">
+    <div id="meldung" class="meldung fehler versteckt" role="alert"></div>
+    <button class="haupt" type="submit">Passwort festlegen</button>
+  </form>
+</main>
+<script src="/js/anmelden.js"></script>
+</body>
+</html>
