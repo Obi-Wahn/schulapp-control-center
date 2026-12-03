@@ -115,6 +115,7 @@ Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rech
 - **Zeitstrahl-Werkstatt:** braucht Node.js. Das Passwort für die Lehrkraft-Ansicht an anderen Geräten lässt sich unter „Einstellungen“ festlegen.
 - **Pfade unter Windows:** Im Explorer Rechtsklick auf den Ordner → „Als Pfad kopieren“ und einfügen; die Anführungszeichen dürfen stehen bleiben.
 - **Coding-Wettbewerb und Python-Version:** Die Plattform braucht Python 3.11 oder neuer. Läuft die Zentrale mit einem älteren Python (z. B. dem vorinstallierten auf dem Mac), sucht sie selbst ein passendes installiertes Python.
+- **„Repository nicht erreichbar“:** Das GitHub-Repository der App ist privat (oder umbenannt bzw. gelöscht). Die Zentrale meldet sich bewusst nicht bei GitHub an, deshalb gehen dann Installieren, Aktualisieren und die Suche nach Updates nicht; eine installierte App läuft trotzdem. Abhilfe: Die Besitzerin oder den Besitzer bitten, das Repository öffentlich zu machen oder die App als ZIP weiterzugeben, und den entpackten Ordner bei der App eintragen.
 - **Keine Verbindung zu GitHub:** Starten, Stoppen und die Startseite gehen ohne Internet. Nur Aktualisieren und Installieren brauchen es.
 
 ## Dateien
