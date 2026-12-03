@@ -36,7 +36,32 @@ _cache = {}
 
 
 class UpdateFehler(Exception):
-    pass
+    kurz = "Prüfen nicht möglich"
+
+
+class NichtErreichbar(UpdateFehler):
+    """Das Repository ist für diesen Rechner nicht sichtbar, meist weil es privat ist.
+
+    GitHub antwortet bei privaten Repositories ohne Anmeldung mit „404 Not Found“,
+    genau wie bei einem gelöschten. Die Zentrale meldet sich bewusst nicht bei
+    GitHub an; die Lehrkraft bekommt stattdessen eine Erklärung, was sie tun kann.
+    """
+
+    kurz = "Repository nicht erreichbar"
+
+    def __init__(self, repo):
+        super().__init__(
+            f"Das GitHub-Repository „{repo}“ ist nicht öffentlich erreichbar, wahrscheinlich ist es privat "
+            "(oder es wurde umbenannt oder gelöscht). Installieren, Aktualisieren und die Suche nach "
+            "Updates gehen deshalb nicht. Eine schon installierte App läuft trotzdem weiter. "
+            "Abhilfe: Die Besitzerin oder den Besitzer bitten, das Repository öffentlich zu machen oder "
+            "die App als ZIP-Datei weiterzugeben. Den entpackten Ordner dann bei der App eintragen "
+            "(„Ordner angeben“, „Einstellungen“ oder bei eigenen Apps „Bearbeiten“).")
+        self.repo = repo
+
+
+class KeinRelease(UpdateFehler):
+    kurz = "noch kein Release"
 
 
 # ---------- GitHub ----------
@@ -51,13 +76,38 @@ def _holen(url, roh=False, zeitlimit=30):
             daten = antwort.read()
     except urllib.error.HTTPError as fehler:
         if fehler.code == 404:
-            raise UpdateFehler("Auf GitHub nicht gefunden (Repository privat oder ohne Release?).") from None
+            raise _NichtGefunden() from None
+        if fehler.code in (403, 429) and fehler.headers.get("X-RateLimit-Remaining") == "0":
+            raise UpdateFehler("GitHub lässt von diesem Netz gerade keine weiteren Abfragen zu "
+                               "(höchstens 60 pro Stunde). Bitte in einer Stunde noch einmal.") from None
         if fehler.code == 403:
-            raise UpdateFehler("GitHub lässt gerade keine weiteren Abfragen zu. Bitte später noch einmal.") from None
+            raise UpdateFehler("GitHub verweigert den Zugriff (Fehler 403). Vielleicht blockiert das "
+                               "Schulnetz GitHub, oder die Abfragegrenze ist erreicht.") from None
         raise UpdateFehler(f"GitHub antwortet mit Fehler {fehler.code}.") from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise UpdateFehler("Keine Verbindung zu GitHub. Ist der Rechner mit dem Internet verbunden?") from None
     return daten if roh else json.loads(daten)
+
+
+class _NichtGefunden(UpdateFehler):
+    """404 von GitHub. Was genau fehlt, entscheidet erst der Aufrufer."""
+
+
+def _repo_holen(repo, pfad=""):
+    """Wie _holen, macht aus einem 404 aber eine verständliche Meldung."""
+    try:
+        return _holen(f"{API}/repos/{repo}{pfad}")
+    except _NichtGefunden:
+        if not pfad:
+            raise NichtErreichbar(repo) from None
+    # Das Repository selbst gibt es vielleicht, nur das Gefragte nicht
+    try:
+        _holen(f"{API}/repos/{repo}")
+    except _NichtGefunden:
+        raise NichtErreichbar(repo) from None
+    if pfad.startswith("/releases"):
+        raise KeinRelease(f"Für „{repo}“ gibt es auf GitHub noch kein Release, das sich installieren ließe.")
+    raise UpdateFehler(f"Auf GitHub fehlt etwas in „{repo}“ ({pfad}).")
 
 
 def neuester_stand(app, frisch=False):
@@ -67,14 +117,14 @@ def neuester_stand(app, frisch=False):
         return _cache[schluessel][1]
     repo = app["repo"]
     if app["update"] == "zweig":
-        info = _holen(f"{API}/repos/{repo}")
+        info = _repo_holen(repo)
         zweig = info.get("default_branch") or "main"
-        commit = _holen(f"{API}/repos/{repo}/commits/{zweig}")
+        commit = _repo_holen(repo, f"/commits/{zweig}")
         stand = {"version": commit["sha"][:7], "sha": commit["sha"],
                  "datum": commit["commit"]["committer"]["date"][:10],
                  "download": f"{API}/repos/{repo}/zipball/{commit['sha']}"}
     else:
-        release = _holen(f"{API}/repos/{repo}/releases/latest")
+        release = _repo_holen(repo, "/releases/latest")
         stand = {"version": release["tag_name"], "datum": (release.get("published_at") or "")[:10],
                  "download": release["zipball_url"]}
         if app["update"] == "release_paket":
@@ -92,11 +142,26 @@ def neuester_stand(app, frisch=False):
 
 def _git(ordner, *argumente, zeitlimit=60):
     extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    # Nie nach Benutzername oder Passwort fragen (auch kein Anmeldefenster unter Windows):
+    # Die Zentrale läuft ohne Konsole, eine Abfrage würde ewig warten.
+    umgebung = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     try:
         return subprocess.run(["git", *argumente], cwd=ordner, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=zeitlimit, check=False, **extra)
+                              encoding="utf-8", errors="replace", timeout=zeitlimit, check=False,
+                              env=umgebung, **extra)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(["git"], 1, "", "git hat zu lange gebraucht.")
+
+
+GIT_KEIN_ZUGANG = ("authentication failed", "could not read username", "repository not found",
+                   "terminal prompts disabled", "permission denied", "403")
+
+
+def _git_fehler(app, ergebnis, was):
+    text = (ergebnis.stderr or ergebnis.stdout or "").strip()
+    if any(merkmal in text.lower() for merkmal in GIT_KEIN_ZUGANG):
+        return NichtErreichbar(app.get("repo") or "?")
+    return UpdateFehler(f"{was} hat nicht geklappt:\n{text}")
 
 
 def mit_git(ordner):
@@ -134,7 +199,10 @@ def vergleich(app, ordner, frisch=False):
     if mit_git(ordner):
         abruf = _git(ordner, "fetch", "--quiet")
         if abruf.returncode != 0:
-            ergebnis["fehler"] = "git konnte GitHub nicht erreichen."
+            fehler = _git_fehler(app, abruf, "git fetch")
+            if not isinstance(fehler, NichtErreichbar):
+                fehler = UpdateFehler("git konnte GitHub nicht erreichen. Ist der Rechner mit dem Internet verbunden?")
+            ergebnis["fehler"], ergebnis["fehler_kurz"] = str(fehler), fehler.kurz
             return ergebnis
         fehlend = _git(ordner, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
         ergebnis["aktuell"] = fehlend == "0"
@@ -144,7 +212,7 @@ def vergleich(app, ordner, frisch=False):
     try:
         neu = neuester_stand(app, frisch)
     except UpdateFehler as fehler:
-        ergebnis["fehler"] = str(fehler)
+        ergebnis["fehler"], ergebnis["fehler_kurz"] = str(fehler), fehler.kurz
         return ergebnis
     ergebnis["neu"] = {"version": neu["version"], "datum": neu["datum"]}
     installiert = ergebnis["installiert"] or {}
@@ -236,7 +304,7 @@ def aktualisieren(app, ordner, melden=lambda text: None):
         melden("Hole Änderungen mit git …")
         ergebnis = _git(ordner, "pull", "--ff-only", zeitlimit=300)
         if ergebnis.returncode != 0:
-            raise UpdateFehler("git pull hat nicht geklappt:\n" + (ergebnis.stderr or ergebnis.stdout).strip())
+            raise _git_fehler(app, ergebnis, "git pull")
         return (ergebnis.stdout.strip().splitlines() or ["Fertig."])[-1]
     melden("Frage GitHub nach dem neuesten Stand …")
     neu = neuester_stand(app, frisch=True)

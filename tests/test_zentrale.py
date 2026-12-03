@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 import os
 import shutil
 import socket
@@ -14,6 +15,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -279,6 +281,53 @@ class AdminUndThemenTest(unittest.TestCase):
         for falsch in ({"thema": "pink"}, {"modus": "grell"}):
             with self.subTest(falsch=falsch), self.assertRaises(ValueError):
                 self.zentrale.zentrale_speichern(falsch)
+
+
+class PrivateRepositoriesTest(unittest.TestCase):
+    """Ein Kollege nutzt die Zentrale, das Repository ist aber privat (GitHub: 404)."""
+
+    def setUp(self):
+        aktualisieren._cache.clear()
+        self.addCleanup(aktualisieren._cache.clear)
+
+    def gitHub(self, vorhanden):
+        def holen(url, roh=False, zeitlimit=30):
+            if any(url.endswith(v) for v in vorhanden):
+                return {"default_branch": "main"}
+            raise aktualisieren._NichtGefunden()
+        return mock.patch.object(aktualisieren, "_holen", side_effect=holen)
+
+    def test_privates_repository(self):
+        app = dict(katalog.NACH_ID["zeitstrahl-werkstatt"], repo="Obi-Wahn/geheim")
+        with self.gitHub([]), self.assertRaises(aktualisieren.NichtErreichbar) as kontext:
+            aktualisieren.neuester_stand(app, frisch=True)
+        text = str(kontext.exception)
+        self.assertIn("Obi-Wahn/geheim", text)
+        self.assertIn("privat", text)
+        self.assertEqual(kontext.exception.kurz, "Repository nicht erreichbar")
+
+    def test_repository_ohne_release(self):
+        app = dict(katalog.NACH_ID["challenge-plattform"], repo="Obi-Wahn/neu")
+        with self.gitHub(["/repos/Obi-Wahn/neu"]), self.assertRaises(aktualisieren.KeinRelease):
+            aktualisieren.neuester_stand(app, frisch=True)
+
+    def test_vergleich_meldet_kurz_und_ausfuehrlich(self):
+        app = dict(katalog.NACH_ID["maus-training"], repo="Obi-Wahn/geheim")
+        with self.gitHub([]):
+            ergebnis = aktualisieren.vergleich(app, None, frisch=True)
+        self.assertEqual(ergebnis["fehler_kurz"], "Repository nicht erreichbar")
+        self.assertIn("ZIP", ergebnis["fehler"])
+
+    def test_git_ohne_zugang(self):
+        app = {"repo": "Obi-Wahn/geheim"}
+        for meldung in ("fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+                        "remote: Repository not found.\nfatal: repository 'https://github.com/x/y/' not found"):
+            ergebnis = subprocess.CompletedProcess(["git"], 128, "", meldung)
+            self.assertIsInstance(aktualisieren._git_fehler(app, ergebnis, "git pull"), aktualisieren.NichtErreichbar)
+        anders = subprocess.CompletedProcess(["git"], 1, "", "error: Your local changes would be overwritten")
+        fehler = aktualisieren._git_fehler(app, anders, "git pull")
+        self.assertNotIsInstance(fehler, aktualisieren.NichtErreichbar)
+        self.assertIn("local changes", str(fehler))
 
 
 class KontoTest(unittest.TestCase):

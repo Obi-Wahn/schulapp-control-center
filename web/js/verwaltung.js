@@ -71,7 +71,7 @@
       const d = datum(v.installiert.datum);
       teile.push(el('span', { text: `Version ${v.installiert.version}${d ? ' vom ' + d : ''}` }));
     }
-    if (v.fehler) teile.push(el('span', { klasse: 'pille warn ohne-punkt', text: v.fehler, title: v.fehler }));
+    if (v.fehler) teile.push(el('span', { klasse: 'pille warn ohne-punkt', text: v.fehler_kurz || 'Prüfen nicht möglich', title: v.fehler }));
     else if (v.aktuell === true) teile.push(el('span', { klasse: 'pille gut ohne-punkt', text: 'aktuell' }));
     else if (v.neu && app.installiert) {
       const d = datum(v.neu.datum);
@@ -105,8 +105,9 @@
     }, extra || {}));
 
     if (!app.installiert) {
-      if (app.kann_aktualisieren) knoepfe.append(knopf('⬇ Von GitHub installieren', (a) => aktion(a, 'installieren'), { klasse: 'klein haupt' }));
-      if (!app.eigene) knoepfe.append(knopf('Ordner angeben …', oeffneEinstellungen));
+      const unerreichbar = app.version && app.version.fehler_kurz === 'Repository nicht erreichbar';
+      if (app.kann_aktualisieren && !unerreichbar) knoepfe.append(knopf('⬇ Von GitHub installieren', (a) => aktion(a, 'installieren'), { klasse: 'klein haupt' }));
+      if (!app.eigene) knoepfe.append(knopf('Ordner angeben …', oeffneEinstellungen, unerreichbar ? { klasse: 'klein haupt' } : {}));
     } else if (app.art === 'server') {
       if (laeuft) {
         knoepfe.append(knopf('■ Stoppen', (a) => aktion(a, 'stoppen')));
@@ -137,6 +138,11 @@
     const zusatz = el('div', { klasse: 'zusatz' });
     if (app.portkonflikt && app.portkonflikt.length) {
       zusatz.append(el('div', { klasse: 'meldung warn', text: `Port ${app.port} nutzt auch: ${app.portkonflikt.join(', ')}. Beide können nicht gleichzeitig laufen. Unter „Einstellungen“ einen anderen Port eintragen.` }));
+    }
+    const doppelt = app.auftrag && app.auftrag.fehler && app.auftrag.text === (app.version && app.version.fehler);
+    if (app.version && app.version.fehler && !doppelt) {
+      // Ausführlich, damit klar ist, was los ist und was hilft (z. B. privates Repository)
+      zusatz.append(el('div', { klasse: 'meldung warn', text: app.version.fehler }));
     }
     if (app.zustand.zustand === 'beendet') {
       zusatz.append(el('div', { klasse: 'meldung fehler', text: `Die App hat sich beendet (Code ${app.zustand.code}). Was passiert ist, steht im Protokoll.` }));

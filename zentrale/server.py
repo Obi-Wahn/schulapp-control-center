@@ -268,7 +268,8 @@ class Zentrale:
                         self.versionen[app["id"]] = {"neu": {"version": neu["version"], "datum": neu["datum"]},
                                                      "installiert": None, "geprueft": time.time()}
                     except aktualisieren.UpdateFehler as fehler:
-                        self.versionen[app["id"]] = {"fehler": str(fehler), "geprueft": time.time()}
+                        self.versionen[app["id"]] = {"fehler": str(fehler), "fehler_kurz": fehler.kurz,
+                                                     "geprueft": time.time()}
 
         threading.Thread(target=pruefen, daemon=True).start()
 
