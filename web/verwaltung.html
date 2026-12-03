@@ -28,8 +28,17 @@
     </div>
     <div class="rechts">
       <button id="qr-knopf" type="button">▦ QR-Code für den Beamer</button>
+      <button id="alle-stoppen-knopf" type="button" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
+      <button id="beenden-knopf" type="button" title="Alle Apps stoppen und die Zentrale beenden">⏻ Zentrale beenden</button>
     </div>
   </section>
+  <div id="uebernommen-band" class="meldung warn band versteckt" role="status">
+    <span id="uebernommen-text"></span>
+    <span class="knoepfe">
+      <button id="uebernommen-stoppen" type="button">Alle stoppen</button>
+      <button id="uebernommen-ok" type="button">Weiterlaufen lassen</button>
+    </span>
+  </div>
   <div id="apps" class="app-liste" aria-live="polite"></div>
 </main>
 

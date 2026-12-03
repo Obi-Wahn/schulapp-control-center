@@ -62,6 +62,7 @@ class Zentrale:
         self.auftraege = {}
         self.sperre = threading.Lock()
         self.port = int(self.konfig.zentrale.get("port", 8070))
+        self.beenden_ausloesen = None  # setzt starten.py: hält den Webserver an
 
     def eigene_adresse(self):
         return f"http://{lan_adresse()}:{self.port}/"
@@ -165,7 +166,12 @@ class Zentrale:
             andere = [n for n in ports.get(eintrag["port"], []) if n != eintrag["name"]]
             eintrag["portkonflikt"] = andere
         z = self.konfig.zentrale
+        uebernommen = [self.konfig.app(a)["name"] for a in self.prozesse.uebernommen
+                       if self.konfig.app(a) and self.prozesse.laeuft(a)]
         return {
+            "uebernommen": uebernommen,
+            "mitbeenden": bool(self.prozesse.mitbeenden and self.prozesse.mitbeenden.aktiv),
+            "laufend": sum(1 for a in list(self.prozesse.laufend) if self.prozesse.laeuft(a)),
             "zentrale": {"name": z["name"], "untertitel": z.get("untertitel", ""), "port": self.port,
                          "verwaltung_im_netz": z.get("verwaltung_im_netz", False),
                          "thema": z.get("thema", "wald"), "modus": z.get("modus", "auto"),
@@ -342,6 +348,17 @@ class Zentrale:
             self.konfig.zentrale_setzen(**werte)
         if daten.get("neues_passwort"):
             self.konto.passwort_setzen(daten["neues_passwort"])
+
+    def alle_stoppen(self):
+        return self.prozesse.alle_stoppen()
+
+    def beenden(self):
+        """„Zentrale beenden“: erst alle Apps stoppen, dann den Webserver anhalten."""
+        if not self.beenden_ausloesen:
+            raise ValueError("Die Zentrale lässt sich hier nicht beenden.")
+        anzahl = self.alle_stoppen()
+        self.beenden_ausloesen()
+        return anzahl
 
     def mitstarten(self):
         for app in self.konfig.alle_apps():
@@ -557,6 +574,13 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if pfad == "/api/zentrale":
                 z.zentrale_speichern(daten)
                 return self.senden(200, {"ok": True})
+            if pfad == "/api/alle-stoppen":
+                return self.senden(200, {"gestoppt": z.alle_stoppen()})
+            if pfad == "/api/uebernommen-ok":
+                z.prozesse.uebernommen = []
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/beenden":
+                return self.senden(200, {"gestoppt": z.beenden()})
             if pfad == "/api/versionen":
                 z.versionen_pruefen()
                 return self.senden(200, {"ok": True})

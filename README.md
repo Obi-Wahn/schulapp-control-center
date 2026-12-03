@@ -28,7 +28,7 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 
 1. [Schnellstart](#schnellstart)
 2. [Einrichten (einmalig)](#einrichten-einmalig)
-3. [Starten](#starten)
+3. [Starten](#starten) und [Beenden](#beenden)
 4. [Für die Klasse](#für-die-klasse)
 5. [Die Verwaltung](#die-verwaltung)
 6. [Neue Apps ergänzen](#neue-apps-ergänzen)
@@ -62,7 +62,19 @@ oder in der Konsole `python3 starten.py` (Windows: `py starten.py`).
 
 **Mac:** Beim ersten Mal Rechtsklick auf `starten-mac.command` → „Öffnen“ → „Öffnen“. Ab macOS 15 stattdessen in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“ klicken. Beim ersten Start fragt macOS, ob Python eingehende Verbindungen annehmen darf: **„Erlauben“**. Die NetzWerkstatt muss nicht mehr extra per Rechtsklick geöffnet werden; das übernimmt die Zentrale.
 
-Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8070/verwaltung`. Beim ersten Mal legt man dort ein Passwort für die Verwaltung fest. **Das Fenster während des Unterrichts offen lassen.** Wird es geschlossen, laufen die gestarteten Apps weiter; beim nächsten Start übernimmt die Zentrale sie wieder.
+Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8070/verwaltung`. Beim ersten Mal legt man dort ein Passwort für die Verwaltung fest. **Das Fenster während des Unterrichts offen lassen.**
+
+## Beenden
+
+Die Apps enden immer zusammen mit der Zentrale:
+
+- **⏻ Zentrale beenden** in der Verwaltung stoppt alle Apps und dann die Zentrale. **■ Alle stoppen** stoppt nur die Apps, die Zentrale läuft weiter.
+- **Strg+C** im Fenster oder **Fenster schließen** stoppt ebenfalls alle Apps.
+- Auch wenn die Zentrale abstürzt oder der Rechner sie hart beendet, enden die Apps: Unter Windows hängen sie an einem Job-Objekt, das Windows mit der Zentrale schließt. Auf Mac und Linux wacht ein kleiner Hilfsprozess (`zentrale/waechter.py`) und stoppt die Apps, sobald die Zentrale weg ist.
+
+Laufen beim Start trotzdem noch Apps aus einer früheren Sitzung (z. B. nach einem Stromausfall mitten im Herunterfahren), übernimmt die Zentrale sie und zeigt oben einen Hinweis mit **Alle stoppen** oder **Weiterlaufen lassen**.
+
+<img src="docs/bilder/alle-stoppen-und-beenden.png" width="70%" alt="Verwaltung mit den Knöpfen „Alle stoppen“ und „Zentrale beenden“ und dem Hinweis auf eine übernommene App">
 
 ## Für die Klasse
 
@@ -126,6 +138,8 @@ starten-*.bat/.command/.sh     Startdateien zum Doppelklicken
 zentrale/katalog.py            Die eingebauten Apps: Start, Einstellungen, Update-Weg, geschützte Dateien
 zentrale/server.py             Webserver: Startseite, Verwaltung, Schnittstelle
 zentrale/prozesse.py           Apps starten, stoppen, wieder übernehmen
+zentrale/mitbeenden.py         Apps enden mit der Zentrale (Windows: Job-Objekt, Mac/Linux: Wächter)
+zentrale/waechter.py           Wächter-Prozess für Mac und Linux
 zentrale/aktualisieren.py      Versionen vergleichen, von GitHub installieren und aktualisieren
 zentrale/einstellungen.py      Einstellungen der Apps lesen und schreiben
 zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Kommentare zu verlieren
