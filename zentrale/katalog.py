@@ -129,7 +129,9 @@ APPS = [
         "port_argument": "-port",
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/lehrer",
-        "admin": {"pfad": "/lehrer", "hinweis": "An diesem PC ohne Passwort, sonst mit dem Lehrer-Passwort aus dem Protokoll."},
+        "admin": {"pfad": "/lehrer", "hinweis": "Anmelden mit dem Lehrer-Passwort (Knopf „Lehrer-Passwort“ auf dieser Karte)."},
+        # Wo die App ihr Passwort speichert, damit die Verwaltung es auf Klick zeigen kann
+        "passwort_datei": ("netzwerkstatt-daten.json", "teacherPassword"),
         "update": "release_paket",
         "geschuetzt": ["netzwerkstatt-daten.json"],
         "felder": [
@@ -138,9 +140,11 @@ APPS = [
              "art": "text", "ort": ("zentrale", "raumcode"), "argument": "-raumcode"},
             {"name": "passwort", "titel": "Neues Lehrer-Passwort (gilt ab dem nächsten Start)",
              "art": "passwort", "ort": ("zentrale", "neues_passwort"),
-             "argument": "-passwort", "einmalig": True, "min": 4},
+             # über die Umgebung, nicht in der Befehlszeile: die sehen andere Programme
+             "umgebung": "NETZWERKSTATT_PASSWORT", "einmalig": True, "min": 4},
         ],
-        "hinweis_einstellungen": "Raumcode und Lehrer-Passwort stehen nach dem Start im Protokoll der App.",
+        "hinweis_einstellungen": "Der Raumcode steht nach dem Start im Protokoll, das Lehrer-Passwort zeigt der Knopf „Lehrer-Passwort“ auf der Karte. "
+                                 "Ein neues Passwort übernimmt nur eine aktuelle NetzWerkstatt (sonst erst „Aktualisieren“).",
     },
     {
         "id": "zeitstrahl-werkstatt",

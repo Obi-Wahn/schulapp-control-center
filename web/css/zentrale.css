@@ -314,3 +314,5 @@ dialog.breit { width: min(860px, calc(100vw - 32px)); }
 .muster { display: flex; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid rgba(0,0,0,.15); }
 .muster span { flex: 1; }
 .knopf.admin { border-color: var(--akzent); color: var(--akzent); }
+
+code.passwort { font-size: 1.4rem; letter-spacing: .05em; padding: .2em .5em; border-radius: 8px; background: var(--akzent-hell); }

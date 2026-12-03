@@ -61,10 +61,24 @@
 <dialog id="protokoll-dialog" class="breit">
   <div class="inhalt">
     <h2 id="protokoll-titel">Protokoll</h2>
-    <p class="hilfe">Die letzten Ausgaben der App. Hier stehen z. B. Raumcode und Passwort der NetzWerkstatt oder Fehlermeldungen.</p>
+    <p class="hilfe">Die letzten Ausgaben der App, z. B. der Raumcode der NetzWerkstatt oder Fehlermeldungen. Passwörter sind verdeckt (••••••).</p>
     <pre class="protokoll" id="protokoll-text"></pre>
     <div class="dialog-knoepfe">
+      <button type="button" id="protokoll-zeigen" class="versteckt">Passwörter zeigen</button>
       <button type="button" id="protokoll-neu">Neu laden</button>
+      <button type="button" class="haupt" data-schliessen>Schließen</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Passwort einer App -->
+<dialog id="passwort-dialog">
+  <div class="inhalt">
+    <h2 id="passwort-titel">Passwort</h2>
+    <p class="hilfe">Zum Anmelden in der Lehrkraft-Ansicht, auch an anderen Geräten. Am Beamer besser nicht aufdecken.</p>
+    <p><code class="passwort" id="passwort-text">••••••</code></p>
+    <div class="dialog-knoepfe">
+      <button type="button" id="passwort-zeigen">Zeigen</button>
       <button type="button" class="haupt" data-schliessen>Schließen</button>
     </div>
   </div>

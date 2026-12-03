@@ -283,6 +283,58 @@ class AdminUndThemenTest(unittest.TestCase):
                 self.zentrale.zentrale_speichern(falsch)
 
 
+class PasswoerterTest(unittest.TestCase):
+    """Passwörter stehen nicht in der Befehlszeile und im Protokoll nur verdeckt."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.zentrale.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
+        self.ordner = os.path.join(self.tmp, "nw")
+        os.makedirs(self.ordner)
+        with open(os.path.join(self.ordner, katalog._netzwerkstatt_programm()), "w") as d:
+            d.write("")
+        self.zentrale.konfig.app_setzen("netzwerkstatt", ordner=self.ordner, port="8085",
+                                        neues_passwort="Sonne4711")
+
+    def test_neues_passwort_ueber_die_umgebung(self):
+        app = self.zentrale.app("netzwerkstatt")
+        befehl = self.zentrale.prozesse.befehl(app, self.ordner, self.zentrale.konfig, 8085)
+        self.assertNotIn("Sonne4711", befehl)
+        self.assertNotIn("-passwort", befehl)
+        prozess = mock.Mock(pid=4242)
+        prozess.poll.return_value = None
+        with mock.patch.object(prozesse.subprocess, "Popen", return_value=prozess) as popen, \
+                mock.patch.object(prozesse, "port_belegt", return_value=False):
+            self.zentrale.prozesse.starten(app, self.ordner, self.zentrale.konfig)
+        self.assertEqual(popen.call_args.kwargs["env"]["NETZWERKSTATT_PASSWORT"], "Sonne4711")
+        self.assertNotIn("Sonne4711", self.zentrale.prozesse.log_ende("netzwerkstatt", offen=True))
+        # nur einmal: beim nächsten Start nicht wieder
+        self.assertFalse(self.zentrale.konfig.app_werte("netzwerkstatt").get("neues_passwort"))
+        self.zentrale.prozesse.laufend.pop("netzwerkstatt")["log"].close()
+
+    def test_protokoll_verdeckt(self):
+        text = ("  Raumcode:          6323\n  Lehrer-Passwort:   wolke4711\nADMIN_PASSWORD=supergeheim\n"
+                "x -port 8081 -passwort Sonne4711 -raumcode 1\nhttp://localhost/lehrer#token=abc123\n"
+                "  Passwort gespeichert (nur als Hash).\nDas Passwort darf nicht leer sein.\n"
+                "  Lehrer-Passwort:   in der Lehrkraft-Ansicht unter „Lehrer-Passwort“\n")
+        verdeckt = prozesse.verdecken(text)
+        for geheim in ("wolke4711", "supergeheim", "Sonne4711", "abc123"):
+            self.assertNotIn(geheim, verdeckt)
+        for bleibt in ("6323", "Passwort gespeichert", "darf nicht leer", "in der Lehrkraft-Ansicht", "-raumcode 1"):
+            self.assertIn(bleibt, verdeckt)
+
+    def test_passwort_auf_klick(self):
+        with self.assertRaises(LookupError):
+            self.zentrale.app_passwort("netzwerkstatt")  # noch nie gestartet
+        with open(os.path.join(self.ordner, "netzwerkstatt-daten.json"), "w") as d:
+            json.dump({"teacherPassword": "wolke4711", "roomCode": "1234"}, d)
+        self.assertEqual(self.zentrale.app_passwort("netzwerkstatt"), "wolke4711")
+        with self.assertRaises(LookupError):
+            self.zentrale.app_passwort("zeitstrahl-werkstatt")
+
+
 class PrivateRepositoriesTest(unittest.TestCase):
     """Ein Kollege nutzt die Zentrale, das Repository ist aber privat (GitHub: 404)."""
 
