@@ -230,3 +230,6 @@ apps/
 
 # Stand der Zentrale nach einem Update per ZIP
 .zentrale-stand.json
+
+# Sicherungen (vor dem Wiederherstellen und Hilfsdateien)
+sicherungen/

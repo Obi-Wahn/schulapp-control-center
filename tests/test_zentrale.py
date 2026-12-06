@@ -19,7 +19,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, prozesse, server, system  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, prozesse, server, sicherung, system  # noqa: E402
+import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -884,6 +885,195 @@ class SelbstUpdateTest(unittest.TestCase):
         os.utime(os.path.join(ziel, "gleich.txt"), (alt, alt))
         self.assertEqual(aktualisieren.einspielen(quelle, ziel, []), 1)
         self.assertEqual(os.path.getmtime(os.path.join(ziel, "gleich.txt")), alt)
+
+
+class SicherungTest(unittest.TestCase):
+    """Sicherung herunterladen und wiederherstellen, mit nachgebauten App-Ordnern."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.z.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
+        self.z.sicherungen_ordner = os.path.join(self.tmp, "sicherungen")
+        self.z.konto.passwort_setzen("geheim1")
+        self.ordner = {}
+        self.app_anlegen("zeitstrahl-werkstatt", {
+            "server.js": "// Server", "einstellungen.txt": "port = 8080\n",
+            "daten/zeitstrahlen/rom.json": '{"titel": "Rom"}',
+            "daten/sicherungen/2026-12-01/rom.json": "alt"})
+        self.app_anlegen("challenge-plattform", {
+            "starter.py": "", ".env": "ADMIN_PASSWORD=geheim123\n", "uploads/1/loesung.sb3": "sb3",
+            "logs/app.log": "log"})
+        db = sqlite3.connect(os.path.join(self.ordner["challenge-plattform"], "data", "challenge.db"))
+        db.execute("CREATE TABLE teams (name TEXT)")
+        db.execute("INSERT INTO teams VALUES ('Füchse')")
+        db.commit()
+        db.close()
+        self.app_anlegen("scratch-anleitungen", {
+            "start_server.py": "", "einstellungen.ini": "[Website]\nname = AG\n",
+            "data/anleitungen.json": "{}", "data/Spiele/pong.pdf": "%PDF" + "x" * 5000})
+        self.app_anlegen("netzwerkstatt", {"go.mod": "module x", "netzwerkstatt-daten.json": '{"teacherPassword": "abc"}'})
+        self.z.konfig.zentrale_setzen(name="Klasse 7b", thema="ozean")
+
+    def app_anlegen(self, app_id, dateien_):
+        ordner = os.path.join(self.tmp, "apps", app_id)
+        for name, text in dateien_.items():
+            pfad = os.path.join(ordner, *name.split("/"))
+            os.makedirs(os.path.dirname(pfad), exist_ok=True)
+            with open(pfad, "w", encoding="utf-8") as datei:
+                datei.write(text)
+        os.makedirs(os.path.join(ordner, "data"), exist_ok=True)
+        self.z.konfig.app_setzen(app_id, ordner=ordner)
+        self.ordner[app_id] = ordner
+
+    def lesen(self, app_id, name):
+        with open(os.path.join(self.ordner[app_id], *name.split("/")), encoding="utf-8") as datei:
+            return datei.read()
+
+    def test_teile_nur_installierte_apps(self):
+        teile = {t["id"]: t for t in sicherung.teile(self.z)}
+        self.assertEqual(set(teile), {"zentrale", "zeitstrahl-werkstatt", "challenge-plattform",
+                                      "scratch-anleitungen", "netzwerkstatt"})
+        self.assertNotIn("maus-training", teile)
+        self.assertGreater(teile["scratch-anleitungen"]["gross"]["groesse"], 5000)
+
+    def test_sichern_und_wiederherstellen(self):
+        pfad = self.z.sicherung_erstellen(["zentrale", "zeitstrahl-werkstatt", "challenge-plattform",
+                                           "scratch-anleitungen", "netzwerkstatt"])
+        with zipfile.ZipFile(pfad) as zip_:
+            namen = set(zip_.namelist())
+        self.assertIn("apps/zeitstrahl-werkstatt/daten/zeitstrahlen/rom.json", namen)
+        self.assertNotIn("apps/zeitstrahl-werkstatt/daten/sicherungen/2026-12-01/rom.json", namen)
+        self.assertIn("apps/challenge-plattform/data/challenge.db", namen)
+        self.assertIn("apps/challenge-plattform/uploads/1/loesung.sb3", namen)
+        self.assertNotIn("apps/challenge-plattform/logs/app.log", namen)
+        self.assertNotIn("apps/challenge-plattform/starter.py", namen)
+        self.assertIn("apps/scratch-anleitungen/data/anleitungen.json", namen)
+        self.assertNotIn("apps/scratch-anleitungen/data/Spiele/pong.pdf", namen)  # PDFs nur auf Wunsch
+        self.assertIn("apps/netzwerkstatt/netzwerkstatt-daten.json", namen)
+        self.assertIn(sicherung.ZENTRALE_DATEI, namen)
+
+        # Alles ändern, dann zurückholen
+        with open(os.path.join(self.ordner["zeitstrahl-werkstatt"], "daten", "zeitstrahlen", "neu.json"), "w") as d:
+            d.write("neu")
+        os.unlink(os.path.join(self.ordner["zeitstrahl-werkstatt"], "daten", "zeitstrahlen", "rom.json"))
+        db = sqlite3.connect(os.path.join(self.ordner["challenge-plattform"], "data", "challenge.db"))
+        db.execute("DELETE FROM teams")
+        db.commit()
+        db.close()
+        self.z.konfig.zentrale_setzen(name="Anders", port=9000)
+        neuer_ordner = os.path.join(self.tmp, "woanders")
+        self.z.konfig.app_setzen("netzwerkstatt", ordner=neuer_ordner)
+        shutil.copytree(self.ordner["netzwerkstatt"], neuer_ordner)
+        self.ordner["netzwerkstatt"] = neuer_ordner
+
+        with open(pfad, "rb") as datei:
+            info = self.z.sicherung_hochladen(datei, os.path.getsize(pfad))
+        os.unlink(pfad)
+        self.assertEqual({t["id"] for t in info["teile"]}, {"zentrale", "zeitstrahl-werkstatt", "challenge-plattform",
+                                                          "scratch-anleitungen", "netzwerkstatt"})
+        ergebnis = self.z.sicherung_wiederherstellen(info["kennung"], ["zentrale", "zeitstrahl-werkstatt",
+                                                                       "challenge-plattform"])
+        self.assertTrue(ergebnis["vorher"].startswith("vor-wiederherstellung-"))
+        self.assertTrue(os.path.exists(os.path.join(self.z.sicherungen_ordner, ergebnis["vorher"])))
+        self.assertEqual(self.lesen("zeitstrahl-werkstatt", "daten/zeitstrahlen/rom.json"), '{"titel": "Rom"}')
+        self.assertFalse(os.path.exists(os.path.join(self.ordner["zeitstrahl-werkstatt"], "daten", "zeitstrahlen", "neu.json")))
+        self.assertEqual(self.lesen("zeitstrahl-werkstatt", "daten/sicherungen/2026-12-01/rom.json"), "alt")
+        db = sqlite3.connect(os.path.join(self.ordner["challenge-plattform"], "data", "challenge.db"))
+        self.assertEqual(db.execute("SELECT name FROM teams").fetchall(), [("Füchse",)])
+        db.close()
+        # Zentrale: Name aus der Sicherung, Port und Ordner von diesem Rechner
+        self.assertEqual(self.z.konfig.zentrale["name"], "Klasse 7b")
+        self.assertEqual(self.z.konfig.zentrale["port"], 9000)
+        self.assertTrue(self.z.konto.eingerichtet)
+        self.assertEqual(self.z.konfig.app_werte("netzwerkstatt")["ordner"], neuer_ordner)
+        # Einmal eingespielt, ist die hochgeladene Datei weg
+        with self.assertRaises(ValueError):
+            self.z.sicherung_wiederherstellen(info["kennung"], ["zentrale"])
+
+    def test_pdfs_auf_wunsch_und_nur_dazu(self):
+        pfad = self.z.sicherung_erstellen(["scratch-anleitungen"], gross=["scratch-anleitungen"])
+        with zipfile.ZipFile(pfad) as zip_:
+            self.assertIn("apps/scratch-anleitungen/data/Spiele/pong.pdf", zip_.namelist())
+        os.unlink(os.path.join(self.ordner["scratch-anleitungen"], "data", "Spiele", "pong.pdf"))
+        with open(os.path.join(self.ordner["scratch-anleitungen"], "data", "eigene.pdf"), "w") as d:
+            d.write("neu")
+        with open(pfad, "rb") as datei:
+            info = self.z.sicherung_hochladen(datei, os.path.getsize(pfad))
+        self.z.sicherung_wiederherstellen(info["kennung"], ["scratch-anleitungen"])
+        self.assertTrue(self.lesen("scratch-anleitungen", "data/Spiele/pong.pdf").startswith("%PDF"))
+        self.assertEqual(self.lesen("scratch-anleitungen", "data/eigene.pdf"), "neu")  # nichts gelöscht
+
+    def test_fremde_und_boese_dateien(self):
+        kaputt = os.path.join(self.tmp, "kaputt.zip")
+        with open(kaputt, "wb") as d:
+            d.write(b"kein zip")
+        with self.assertRaises(sicherung.SicherungFehler):
+            sicherung.lesen(kaputt)
+        fremd = os.path.join(self.tmp, "fremd.zip")
+        with zipfile.ZipFile(fremd, "w") as zip_:
+            zip_.writestr("hallo.txt", "x")
+        with self.assertRaises(sicherung.SicherungFehler):
+            sicherung.lesen(fremd)
+        boese = os.path.join(self.tmp, "boese.zip")
+        with zipfile.ZipFile(boese, "w") as zip_:
+            zip_.writestr(sicherung.INHALT, json.dumps({"format": 1, "teile": {"netzwerkstatt": {}}}))
+            zip_.writestr("apps/netzwerkstatt/../../../boese.txt", "x")
+        with self.assertRaises(sicherung.SicherungFehler):
+            sicherung.lesen(boese)
+        # Dateien außerhalb dessen, was die App sichert, werden übergangen
+        anders = os.path.join(self.tmp, "anders.zip")
+        with zipfile.ZipFile(anders, "w") as zip_:
+            zip_.writestr(sicherung.INHALT, json.dumps({"format": 1, "teile": {"netzwerkstatt": {}}}))
+            zip_.writestr("apps/netzwerkstatt/netzwerkstatt-daten.json", '{"teacherPassword": "neu"}')
+            zip_.writestr("apps/netzwerkstatt/netzwerkstatt", "programm")
+        with open(anders, "rb") as datei:
+            info = self.z.sicherung_hochladen(datei, os.path.getsize(anders))
+        self.z.sicherung_wiederherstellen(info["kennung"], ["netzwerkstatt"])
+        self.assertIn("neu", self.lesen("netzwerkstatt", "netzwerkstatt-daten.json"))
+        self.assertFalse(os.path.exists(os.path.join(self.ordner["netzwerkstatt"], "netzwerkstatt")))
+
+    def test_nicht_installierte_app(self):
+        pfad = self.z.sicherung_erstellen(["netzwerkstatt"])
+        self.z.konfig.app_setzen("netzwerkstatt", ordner=os.path.join(self.tmp, "gibt-es-nicht"))
+        with open(pfad, "rb") as datei:
+            info = self.z.sicherung_hochladen(datei, os.path.getsize(pfad))
+        self.assertIn("problem", info["teile"][0])
+        with self.assertRaises(ValueError):
+            self.z.sicherung_wiederherstellen(info["kennung"], ["netzwerkstatt"])
+
+    def test_ueber_http(self):
+        port = freier_port()
+        httpd = server.erstellen(self.z, port, "127.0.0.1")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        oeffner = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(), urllib.request.ProxyHandler({}))
+        basis = f"http://127.0.0.1:{port}"
+
+        def post(pfad, koerper, typ="application/json"):
+            req = urllib.request.Request(basis + pfad, data=koerper, headers={"Content-Type": typ, "X-Zentrale": "1"})
+            try:
+                with oeffner.open(req) as antwort:
+                    return antwort.status, json.loads(antwort.read())
+            except urllib.error.HTTPError as fehler:
+                return fehler.code, json.loads(fehler.read())
+
+        self.assertEqual(post("/api/sicherung/hochladen", b"x", "application/zip")[0], 401)
+        self.assertEqual(post("/api/anmelden", json.dumps({"passwort": "geheim1"}).encode())[0], 200)
+        with oeffner.open(basis + "/api/sicherung/herunterladen?teile=zentrale,netzwerkstatt") as antwort:
+            self.assertIn("attachment", antwort.headers["Content-Disposition"])
+            inhalt = antwort.read()
+        status, info = post("/api/sicherung/hochladen", inhalt, "application/zip")
+        self.assertEqual(status, 200, info)
+        self.assertEqual([t["id"] for t in info["teile"]], ["zentrale", "netzwerkstatt"])
+        status, ergebnis = post("/api/sicherung/wiederherstellen",
+                                json.dumps({"kennung": info["kennung"], "teile": ["netzwerkstatt"]}).encode())
+        self.assertEqual(status, 200, ergebnis)
+        self.assertEqual(ergebnis["teile"], ["NetzWerkstatt"])
+        self.assertEqual(post("/api/sicherung/hochladen", b"kein zip", "application/zip")[0], 400)
+        self.assertEqual([n for n in os.listdir(self.z.sicherungen_ordner) if n.startswith(".tmp-")], [])
 
 
 if __name__ == "__main__":

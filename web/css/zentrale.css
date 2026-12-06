@@ -333,3 +333,16 @@ dialog.breit { width: min(860px, calc(100vw - 32px)); }
 .knopf.admin { border-color: var(--akzent); color: var(--akzent); }
 
 code.passwort { font-size: 1.4rem; letter-spacing: .05em; padding: .2em .5em; border-radius: 8px; background: var(--akzent-hell); }
+
+/* Sicherung: Auswahl der Teile mit Häkchen */
+dialog h3 { font-size: 1.05rem; margin: 1.3em 0 .4em; }
+.dialog-knoepfe.links { justify-content: flex-start; margin-top: .8em; }
+.auswahl-liste { display: grid; gap: 6px; }
+.auswahl-liste label.schalter { margin: 0; padding: .5em .7em; border: 1px solid var(--linie); border-radius: 10px; background: var(--flaeche); align-items: flex-start; }
+.auswahl-liste label.schalter input { margin-top: .25em; }
+.auswahl-liste .text { display: grid; gap: 1px; }
+.auswahl-liste .klein { font-size: .88rem; color: var(--text-leise); font-weight: 400; }
+.auswahl-liste label.schalter.unter { margin-left: 2.2em; border-style: dashed; }
+.auswahl-liste .problem { color: var(--warn); }
+.auswahl-liste label.schalter.aus { opacity: .6; cursor: not-allowed; }
+input[type="file"] { width: 100%; padding: .5em; border: 1px dashed var(--linie); border-radius: 10px; background: var(--flaeche); }

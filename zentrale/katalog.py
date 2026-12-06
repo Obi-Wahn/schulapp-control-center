@@ -16,6 +16,13 @@ import sys
 #        ("env", Schlüssel)              .env der App
 #        ("txt", Schlüssel)              Zeilen „schluessel = wert“
 #        ("zentrale", Schlüssel)         nur in zentrale.ini (z. B. Startoptionen)
+#
+# „sicherung“: was „Sicherung herunterladen“ von der App mitnimmt.
+#   pfade   Dateien und Ordner im App-Ordner. Ordner werden beim Wiederherstellen
+#           ganz ersetzt (bis auf „ohne“), damit kein alter Stand übrig bleibt.
+#   ohne    Unterordner, die nicht mitkommen und beim Wiederherstellen bleiben
+#   gross   ein großer Ordner, der nur auf Wunsch mitkommt (Häkchen in der Verwaltung).
+#           Beim Wiederherstellen kommt er dazu, gelöscht wird darin nichts.
 
 
 def _netzwerkstatt_programm(system=None, prozessor=None):
@@ -84,6 +91,8 @@ APPS = [
         "admin": {"pfad": "/", "hinweis": "Kategorien mit dem Stern markieren geht nur an diesem PC."},
         "update": "zweig",
         "geschuetzt": ["data", "einstellungen.ini"],
+        "sicherung": {"pfade": ["einstellungen.ini", "data/anleitungen.json"],
+                      "gross": {"pfad": "data", "titel": "PDF-Anleitungen mitsichern"}},
         "felder": [
             {"name": "name", "titel": "Name der Website", "art": "text",
              "ort": ("ini", "Website", "name")},
@@ -114,6 +123,8 @@ APPS = [
         "admin": {"pfad": "/admin", "hinweis": "Anmelden mit dem Admin-Passwort aus den Einstellungen."},
         "update": "release",
         "geschuetzt": [".env", "data", "uploads", "logs", ".venv"],
+        # Die Datenbank in data/ kopiert die Zentrale mit SQLite selbst, auch während die App läuft
+        "sicherung": {"pfade": [".env", "data", "uploads"]},
         "felder": [
             {"name": "port", "titel": "Port", "art": "zahl", "ort": ("env", "PORT")},
             {"name": "admin_passwort", "titel": "Admin-Passwort (mind. 8 Zeichen)",
@@ -148,6 +159,7 @@ APPS = [
         "passwort_datei": ("netzwerkstatt-daten.json", "teacherPassword"),
         "update": "release_paket",
         "geschuetzt": ["netzwerkstatt-daten.json"],
+        "sicherung": {"pfade": ["netzwerkstatt-daten.json"]},
         "felder": [
             {"name": "port", "titel": "Port", "art": "zahl", "ort": ("zentrale", "port")},
             {"name": "raumcode", "titel": "Fester Raumcode (leer = jedes Mal neu)",
@@ -179,6 +191,8 @@ APPS = [
         "admin": {"pfad": "/lehrkraft", "hinweis": "An diesem PC ohne Passwort, an anderen Geräten mit dem Passwort aus den Einstellungen."},
         "update": "zweig",
         "geschuetzt": ["daten", "einstellungen.txt"],
+        # daten/sicherungen sind die eigenen Tageskopien der Werkstatt
+        "sicherung": {"pfade": ["einstellungen.txt", "daten"], "ohne": ["daten/sicherungen"]},
         "felder": [
             {"name": "port", "titel": "Port", "art": "zahl", "ort": ("txt", "port")},
             {"name": "passwort", "titel": "Passwort für die Lehrkraft-Ansicht an anderen Geräten (mind. 6 Zeichen)",
