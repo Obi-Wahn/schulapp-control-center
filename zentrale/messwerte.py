@@ -55,9 +55,10 @@ def temperatur():
         return None
     zonen = sorted(glob.glob("/sys/class/thermal/thermal_zone*"))
     # Auf dem Pi heißt die Zone „cpu-thermal“; auf PCs z. B. „x86_pkg_temp“
-    bevorzugt = [z for z in zonen if re.search(r"cpu|soc|pkg", _lesen(os.path.join(z, "type")) or "")]
+    # Pfade unter /sys immer mit „/“ (auch wenn die Tests unter Windows laufen)
+    bevorzugt = [z for z in zonen if re.search(r"cpu|soc|pkg", _lesen(f"{z}/type") or "")]
     for zone in bevorzugt + zonen:
-        roh = _lesen(os.path.join(zone, "temp"))
+        roh = _lesen(f"{zone}/temp")
         try:
             wert = int(roh.strip()) / 1000
         except (AttributeError, ValueError):
