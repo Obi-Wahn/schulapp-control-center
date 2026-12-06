@@ -106,9 +106,11 @@ Je App gibt es:
 - **🔑 Admin-Bereich:** öffnet die Lehrkraft-Seite der App in einem neuen Tab: `/admin` beim Coding-Wettbewerb (mit Admin-Passwort), `/lehrer` bei der NetzWerkstatt (mit dem Lehrer-Passwort) und `/lehrkraft` bei der Zeitstrahl-Werkstatt (an diesem PC ohne Passwort), bei den Scratch-Anleitungen die Seite zum Markieren. Bei selbst ergänzten Apps lässt sich die Admin-Seite eintragen.
 - **🔑 Lehrer-Passwort** (NetzWerkstatt): zeigt das Lehrer-Passwort erst auf Klick, z. B. zum Anmelden an einem anderen Gerät.
 - **Protokoll:** was die App ausgibt, z. B. den Raumcode der NetzWerkstatt oder Fehlermeldungen. Passwörter sind darin verdeckt (••••••), damit sie nicht am Beamer zu sehen sind; **Passwörter zeigen** deckt sie auf.
-- **Für Schüler sichtbar:** Kachel auf der Startseite zeigen oder nicht.
+- **Für Schüler sichtbar:** Kachel auf der Startseite zeigen oder nicht. Eine ausgeblendete App läuft weiter.
 - **Mitstarten:** die App beim Start der Zentrale gleich mitstarten.
 - **▲ ▼:** Reihenfolge der Kacheln.
+
+**Unterrichtsprofile** über den Apps: Ein Profil merkt sich, welche Apps die Klasse sehen soll, z. B. „Scratch-AG“ nur mit Scratch-Anleitungen und Maus-Training oder „Geschichte 7b“ nur mit der Zeitstrahl-Werkstatt. Ein Klick auf das Profil blendet genau diese Apps ein und alle anderen aus, ohne etwas zu stoppen. Die Startseite der Klasse zeigt die Änderung nach spätestens zehn Sekunden. **＋ Auswahl als Profil speichern** übernimmt die gerade sichtbaren Apps, ✎ ändert oder löscht ein Profil. Auf Wunsch startet ein Profil gestoppte Apps gleich mit. **Alle zeigen** blendet wieder alles ein. Das gerade passende Profil ist farbig hervorgehoben.
 
 <img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
 

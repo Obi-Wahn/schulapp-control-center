@@ -355,3 +355,16 @@ input[type="file"] { width: 100%; padding: .5em; border: 1px dashed var(--linie)
 .messwert.warn { background: var(--warn-hell); border-color: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--warn); }
 .messwert.fehler { background: var(--fehler-hell); border-color: color-mix(in srgb, var(--fehler) 40%, transparent); color: var(--fehler); }
 .messwert.warn .leise, .messwert.fehler .leise { color: inherit; }
+
+/* Unterrichtsprofile: Knopfleiste über den Apps */
+.profile-leiste { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--rund); padding: 14px 16px; margin: 0 0 20px; box-shadow: var(--schatten); }
+.profile-kopf { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.profile-kopf h2 { font-size: 1.05rem; }
+.profile-kopf .leise { font-size: .92rem; }
+.profile-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.profil-paar { display: inline-flex; }
+.profil-paar .profil { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.profil-bearbeiten { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; padding: .5em .7em; color: var(--text-leise); }
+button.profil.aktiv { background: var(--akzent); color: var(--akzent-text); border-color: var(--akzent); font-weight: 600; }
+.profil-paar.aktiv .profil-bearbeiten { border-color: var(--akzent); }
+button.profil.neu { border-style: dashed; color: var(--text-leise); }
