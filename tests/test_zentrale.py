@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, prozesse, server  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, prozesse, server, system  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -415,6 +415,53 @@ class RaspberryPiTest(unittest.TestCase):
             self.assertIn("nodejs.org", katalog.node_hinweis())
 
 
+class SystemTest(unittest.TestCase):
+    """Neustart/Herunterfahren: genau die zwei Befehle aus der sudo-Regel, sonst nichts."""
+
+    def test_befehle(self):
+        self.assertEqual(system.befehl("herunterfahren"), ["sudo", "-n", "/usr/bin/systemctl", "poweroff"])
+        self.assertEqual(system.befehl("neustarten"), ["sudo", "-n", "/usr/bin/systemctl", "reboot"])
+        with self.assertRaises(ValueError):
+            system.befehl("poweroff --force")
+
+    def test_nur_unter_linux(self):
+        with mock.patch.object(system.sys, "platform", "win32"), mock.patch.object(system.subprocess, "run") as lauf:
+            self.assertFalse(system.verfuegbar())
+            lauf.assert_not_called()
+        with mock.patch.object(system.sys, "platform", "darwin"):
+            self.assertFalse(system.verfuegbar())
+
+    def test_fragt_sudo_ohne_passwort(self):
+        ergebnisse = {"poweroff": 0, "reboot": 1}
+        def lauf(zeile, **_):
+            self.assertEqual(zeile[:4], ["sudo", "-n", "-l", "/usr/bin/systemctl"])
+            return subprocess.CompletedProcess(zeile, ergebnisse[zeile[4]])
+        with mock.patch.object(system.sys, "platform", "linux"), \
+                mock.patch.object(system.os.path, "exists", return_value=True), \
+                mock.patch.object(system.shutil, "which", return_value="/usr/bin/sudo"), \
+                mock.patch.object(system.subprocess, "run", side_effect=lauf):
+            self.assertFalse(system.verfuegbar())  # beide müssen erlaubt sein
+            ergebnisse["reboot"] = 0
+            self.assertTrue(system.verfuegbar())
+
+    def test_geraet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            modell = os.path.join(tmp, "model")
+            with open(modell, "wb") as datei:
+                datei.write(b"Raspberry Pi 4 Model B Rev 1.5\x00")
+            with mock.patch.object(system, "MODELL_DATEI", modell):
+                self.assertEqual(system.geraet(), "Pi")
+            with mock.patch.object(system, "MODELL_DATEI", os.path.join(tmp, "fehlt")):
+                self.assertEqual(system.geraet(), "Rechner")
+
+    def test_fehler_beim_ausfuehren(self):
+        with mock.patch.object(system.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 1, "", "a password is required")), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as ausgabe:
+            self.assertFalse(system.ausfuehren("neustarten"))
+        self.assertIn("password", ausgabe.getvalue())
+
+
 class StartoptionenTest(unittest.TestCase):
     """--passwort und --verwaltung-im-netz für Rechner ohne Bildschirm."""
 
@@ -482,6 +529,7 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
         self.zentrale.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
+        self.zentrale._system = {"verfuegbar": False, "geraet": "Rechner"}  # sudo hier nicht fragen
         self.port = freier_port()
         self.zentrale.port = self.port
         self.httpd = server.erstellen(self.zentrale, self.port, "127.0.0.1")
@@ -568,6 +616,35 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.anfrage("/api/beenden", {})[0], 200)
         self.assertEqual(ausgeloest, [True])
 
+    def test_pi_neu_starten_und_herunterfahren(self):
+        self.assertEqual(self.anfrage("/api/system/neustarten", {})[0], 401)  # nur angemeldet
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.assertEqual(self.anfrage("/api/system/neustarten", {}, kopf=False)[0], 403)
+        # Nicht eingerichtet (Windows, Mac, Linux ohne sudo-Regel): kein Knopf, keine Aktion
+        self.assertFalse(json.loads(self.anfrage("/api/verwaltung")[1])["system"]["verfuegbar"])
+        self.assertEqual(self.anfrage("/api/system/herunterfahren", {})[0], 400)
+        self.assertEqual(self.anfrage("/api/system/abmelden", {})[0], 404)
+
+        befohlen = []
+        self.zentrale.system_befehl = befohlen.append
+        self.zentrale._system = {"verfuegbar": True, "geraet": "Pi"}
+        self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["system"], {"verfuegbar": True, "geraet": "Pi"})
+        with mock.patch.object(self.zentrale.prozesse, "alle_stoppen", return_value=2) as stoppen:
+            status, inhalt = self.anfrage("/api/system/neustarten", {})
+            self.assertEqual((status, json.loads(inhalt)["gestoppt"]), (200, 2))
+            stoppen.assert_called_once()
+        self.assertEqual(befohlen, [])  # erst nach kurzer Pause, damit die Antwort ankommt
+        for _ in range(30):
+            if befohlen:
+                break
+            time.sleep(0.1)
+        self.assertEqual(befohlen, ["neustarten"])
+        self.assertEqual(self.anfrage("/api/system/herunterfahren", {})[0], 200)
+        for _ in range(30):
+            if len(befohlen) == 2:
+                break
+            time.sleep(0.1)
+        self.assertEqual(befohlen, ["neustarten", "herunterfahren"])
 
     def test_statische_app_und_pfade(self):
         ordner = os.path.join(self.tmp, "html")

@@ -12,7 +12,7 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import aktualisieren, einstellungen, konfig as konfig_modul
+from . import aktualisieren, einstellungen, konfig as konfig_modul, system
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -63,6 +63,8 @@ class Zentrale:
         self.sperre = threading.Lock()
         self.port = int(self.konfig.zentrale.get("port", 8070))
         self.beenden_ausloesen = None  # setzt starten.py: hält den Webserver an
+        self.system_befehl = system.ausfuehren  # in Tests ersetzbar
+        self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
 
     def eigene_adresse(self):
         return f"http://{lan_adresse()}:{self.port}/"
@@ -173,6 +175,7 @@ class Zentrale:
             "uebernommen": uebernommen,
             "mitbeenden": bool(self.prozesse.mitbeenden and self.prozesse.mitbeenden.aktiv),
             "laufend": sum(1 for a in list(self.prozesse.laufend) if self.prozesse.laeuft(a)),
+            "system": self.system_info(),
             "zentrale": {"name": z["name"], "untertitel": z.get("untertitel", ""), "port": self.port,
                          "verwaltung_im_netz": z.get("verwaltung_im_netz", False),
                          "thema": z.get("thema", "wald"), "modus": z.get("modus", "auto"),
@@ -375,6 +378,25 @@ class Zentrale:
             raise ValueError("Die Zentrale lässt sich hier nicht beenden.")
         anzahl = self.alle_stoppen()
         self.beenden_ausloesen()
+        return anzahl
+
+    def system_info(self):
+        """Ob die Verwaltung den Rechner neu starten/herunterfahren darf, und wie er heißt."""
+        if self._system is None:
+            self._system = {"verfuegbar": system.verfuegbar(), "geraet": system.geraet()}
+        return self._system
+
+    def system_ausschalten(self, aktion):
+        """„Pi neu starten“ / „Pi herunterfahren“: erst alle Apps stoppen, dann den Befehl geben."""
+        system.befehl(aktion)  # prüft die Aktion
+        if not self.system_info()["verfuegbar"]:
+            raise ValueError("Neustart und Herunterfahren sind auf diesem Rechner nicht eingerichtet "
+                             "(auf dem Raspberry Pi: ./pi-einrichten.sh).")
+        anzahl = self.alle_stoppen()
+        print(f"\n  {'Herunterfahren' if aktion == 'herunterfahren' else 'Neustart'} über die Verwaltung, "
+              f"{anzahl} App(s) gestoppt.", flush=True)
+        # Kurz warten, damit die Antwort noch beim Browser ankommt
+        threading.Timer(1.0, self.system_befehl, [aktion]).start()
         return anzahl
 
     def mitstarten(self):
@@ -603,6 +625,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, {"ok": True})
             if pfad == "/api/beenden":
                 return self.senden(200, {"gestoppt": z.beenden()})
+            m = re.match(r"^/api/system/(herunterfahren|neustarten)$", pfad)
+            if m:
+                return self.senden(200, {"gestoppt": z.system_ausschalten(m.group(1))})
             if pfad == "/api/versionen":
                 z.versionen_pruefen()
                 return self.senden(200, {"ok": True})

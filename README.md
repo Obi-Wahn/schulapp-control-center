@@ -134,7 +134,7 @@ Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 m
    ```bash
    ./pi-einrichten.sh
    ```
-   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8070/verwaltung`.
+   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz sowie Neustart und Herunterfahren aus der Verwaltung und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8070/verwaltung`.
 3. **Apps installieren:** in der Verwaltung bei jeder App **Von GitHub installieren**. Die NetzWerkstatt holt die Zentrale passend für den Pi (ARM); dafür braucht es eine NetzWerkstatt-Version, deren Linux-Paket `netzwerkstatt-arm64` enthält.
 4. **Feste Adresse:** Die Adresse des Pi im Router reservieren (oder mit `sudo nmtui` fest einstellen), sonst ändern sich Adresse und QR-Code.
 5. **Uhrzeit:** Der Pi 4 hat keine Uhr mit Batterie. Ohne Internet läuft er mit der Zeit weiter, zu der er zuletzt lief. Mit `timedatectl` prüfen, bei Bedarf `sudo timedatectl set-timezone Europe/Berlin` und `sudo date -s "2026-10-05 08:00"`. Wichtig vor allem für den Coding-Wettbewerb (Restzeit, Zeitstempel).
@@ -144,11 +144,14 @@ Im Alltag:
 | Was | Befehl |
 | --- | --- |
 | Läuft die Zentrale? | `sudo systemctl status schulapp-zentrale` |
+| Pi neu starten oder ausschalten | in der Verwaltung **↻ Pi neu starten** bzw. **⏼ Pi herunterfahren** (oder `sudo reboot` / `sudo poweroff`) |
 | Neu starten (auch nach **⏻ Zentrale beenden** in der Verwaltung) | `sudo systemctl restart schulapp-zentrale` |
 | Ausgaben ansehen | `journalctl -u schulapp-zentrale -f` |
 | Passwort der Verwaltung ändern | `python3 starten.py --passwort` |
 | Autostart abschalten | `./pi-einrichten.sh --entfernen` |
 | Zentrale aktualisieren | `git pull`, dann neu starten |
+
+**Neustart und Herunterfahren aus der Verwaltung:** Beide Knöpfe fragen vorher nach, stoppen dann alle Apps sauber und geben erst danach den Befehl. Nach einem Neustart lädt sich die Verwaltung von selbst neu, sobald die Zentrale wieder läuft. Ausgeschaltet lässt sich der Pi nur am Gerät wieder einschalten (Strom trennen und wieder anschließen). Damit das geht, legt `pi-einrichten.sh` die Datei `/etc/sudoers.d/schulapp-zentrale` an. Sie erlaubt dem Benutzer der Zentrale genau `systemctl poweroff` und `systemctl reboot` ohne Passwort, sonst nichts; `./pi-einrichten.sh --entfernen` löscht sie wieder. Die Knöpfe erscheinen nur, wenn das eingerichtet ist, unter Windows und macOS also nie.
 
 Ohne Dienst geht es auch von Hand: `./starten-linux.sh --kein-browser`. Dann endet die Zentrale aber mit dem SSH-Fenster. `python3 starten.py --passwort` und `--verwaltung-im-netz` funktionieren auf jedem Rechner ohne Bildschirm.
 

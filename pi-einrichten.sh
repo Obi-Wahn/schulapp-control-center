@@ -10,13 +10,17 @@
 #      (braucht einmal Internet; klappt NodeSource nicht, das Node.js von Debian)
 #   2. Passwort der Verwaltung festlegen, falls noch keins da ist
 #   3. Verwaltung im Schulnetz erlauben (auf Wunsch)
-#   4. Dienst „schulapp-zentrale“ anlegen, der beim Hochfahren startet
+#   4. „Pi neu starten“ und „Pi herunterfahren“ in der Verwaltung erlauben (auf Wunsch):
+#      eine sudo-Regel, die dem Benutzer genau diese zwei Befehle ohne Passwort erlaubt
+#   5. Dienst „schulapp-zentrale“ anlegen, der beim Hochfahren startet
 set -e
 cd "$(dirname "$0")"
 ORDNER="$(pwd)"
 DIENST=schulapp-zentrale
 DIENST_DATEI="/etc/systemd/system/$DIENST.service"
 BENUTZER="$(id -un)"
+SUDO_REGEL=/etc/sudoers.d/schulapp-zentrale
+SYSTEMCTL=/usr/bin/systemctl
 # Node.js-Hauptversion von NodeSource (aktuelle LTS). Debian 13 bringt nur Node 20 mit,
 # das vom Node-Projekt seit April 2026 nicht mehr gepflegt wird.
 NODE_VERSION=24
@@ -72,20 +76,20 @@ fi
 
 if [ "$1" = "--entfernen" ]; then
     sudo systemctl disable --now "$DIENST" 2>/dev/null || true
-    sudo rm -f "$DIENST_DATEI"
+    sudo rm -f "$DIENST_DATEI" "$SUDO_REGEL"
     sudo systemctl daemon-reload
-    echo "Der Autostart ist abgeschaltet. Die Zentrale lässt sich weiter mit ./starten-linux.sh starten."
+    echo "Der Autostart ist abgeschaltet, Neustart und Herunterfahren aus der Verwaltung auch. Die Zentrale lässt sich weiter mit ./starten-linux.sh starten."
     exit 0
 fi
 
 echo
-echo "== 1/4  Programme installieren (python3, python3-venv, git, Node.js $NODE_VERSION)"
+echo "== 1/5  Programme installieren (python3, python3-venv, git, Node.js $NODE_VERSION)"
 sudo apt-get update -q
 sudo apt-get install -y python3 python3-venv git ca-certificates curl gnupg
 node_installieren
 
 echo
-echo "== 2/4  Passwort der Verwaltung"
+echo "== 2/5  Passwort der Verwaltung"
 if python3 -c "import json,sys; d=json.load(open('zentrale-einstellungen.json')); sys.exit(0 if d.get('zentrale',{}).get('passwort') else 1)" 2>/dev/null; then
     echo "Ist schon festgelegt. Ändern: python3 starten.py --passwort"
 else
@@ -93,7 +97,7 @@ else
 fi
 
 echo
-echo "== 3/4  Verwaltung auch von anderen Geräten (z. B. dem Lehrer-Laptop) erreichbar machen?"
+echo "== 3/5  Verwaltung auch von anderen Geräten (z. B. dem Lehrer-Laptop) erreichbar machen?"
 echo "Ohne Bildschirm am Pi ist das nötig. Die Verwaltung bleibt durch das Passwort geschützt."
 printf "Erlauben? [J/n] "
 read -r ANTWORT || ANTWORT=""
@@ -104,7 +108,33 @@ case "$ANTWORT" in
 esac
 
 echo
-echo "== 4/4  Autostart beim Einschalten"
+echo "== 4/5  Pi aus der Verwaltung neu starten und herunterfahren?"
+echo "Dann gibt es in der Verwaltung die Knöpfe „Pi neu starten“ und „Pi herunterfahren“."
+echo "Die Zentrale darf dafür genau diese zwei Befehle ausführen, sonst nichts."
+printf "Erlauben? [J/n] "
+read -r ANTWORT || ANTWORT=""
+case "$ANTWORT" in
+    n|N|nein|Nein)
+        sudo rm -f "$SUDO_REGEL"
+        echo "Nicht erlaubt. Ausschalten weiter per SSH: sudo poweroff" ;;
+    *)
+        REGEL_TMP="$(mktemp)"
+        {
+            echo "# Angelegt von pi-einrichten.sh (Schulapp-Zentrale)."
+            echo "# Erlaubt der Zentrale nur Neustart und Herunterfahren. Entfernen: ./pi-einrichten.sh --entfernen"
+            echo "$BENUTZER ALL=(root) NOPASSWD: $SYSTEMCTL poweroff, $SYSTEMCTL reboot"
+        } > "$REGEL_TMP"
+        # visudo prüft die Regel, bevor sie gilt: Eine kaputte Datei könnte sudo sperren
+        if sudo visudo -cqf "$REGEL_TMP" && sudo install -m 0440 -o root -g root "$REGEL_TMP" "$SUDO_REGEL"; then
+            echo "Erlaubt. Die Knöpfe stehen in der Verwaltung oben neben „Zentrale beenden“."
+        else
+            echo "Die sudo-Regel ließ sich nicht anlegen. Die Zentrale läuft trotzdem, nur ohne diese Knöpfe."
+        fi
+        rm -f "$REGEL_TMP" ;;
+esac
+
+echo
+echo "== 5/5  Autostart beim Einschalten"
 # KillMode=mixed: Beim Stoppen bekommt erst nur die Zentrale das Signal und
 # beendet ihre Apps selbst; was nach 30 Sekunden noch läuft, beendet systemd.
 sudo tee "$DIENST_DATEI" >/dev/null <<DIENST_ENDE
