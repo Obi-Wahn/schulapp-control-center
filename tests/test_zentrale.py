@@ -980,6 +980,10 @@ class SicherungTest(unittest.TestCase):
         self.assertEqual(self.lesen("zeitstrahl-werkstatt", "daten/zeitstrahlen/rom.json"), '{"titel": "Rom"}')
         self.assertFalse(os.path.exists(os.path.join(self.ordner["zeitstrahl-werkstatt"], "daten", "zeitstrahlen", "neu.json")))
         self.assertEqual(self.lesen("zeitstrahl-werkstatt", "daten/sicherungen/2026-12-01/rom.json"), "alt")
+        # Die Sicherung hatte noch den alten Port 8080: Er wird auf das neue Schema gesetzt
+        self.assertIn(f"port = {katalog.NACH_ID['zeitstrahl-werkstatt']['standard_port']}",
+                      self.lesen("zeitstrahl-werkstatt", "einstellungen.txt"))
+        self.assertTrue(self.z.konfig.app_werte("zeitstrahl-werkstatt").get("port_umgezogen"))
         db = sqlite3.connect(os.path.join(self.ordner["challenge-plattform"], "data", "challenge.db"))
         self.assertEqual(db.execute("SELECT name FROM teams").fetchall(), [("Füchse",)])
         db.close()
@@ -1078,3 +1082,102 @@ class SicherungTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortSchemaTest(unittest.TestCase):
+    """Ports in Hunderterschritten und Umzug älterer Installationen."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.pfad = os.path.join(self.tmp, "z.json")
+
+    def ordner(self, name, erkennung, datei=None, inhalt=""):
+        ordner = os.path.join(self.tmp, "apps", name)
+        os.makedirs(ordner)
+        open(os.path.join(ordner, erkennung), "w").close()
+        if datei:
+            with open(os.path.join(ordner, datei), "w", encoding="utf-8") as d:
+                d.write(inhalt)
+        return ordner
+
+    def test_neues_schema(self):
+        ports = {a["id"]: a["standard_port"] for a in katalog.APPS if a["art"] == "server"}
+        self.assertEqual(ports, {"scratch-anleitungen": 8100, "challenge-plattform": 8200,
+                                 "netzwerkstatt": 8300, "zeitstrahl-werkstatt": 8400})
+        z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[])
+        self.assertEqual(z.port, 8000)
+        with open(self.pfad, encoding="utf-8") as d:
+            self.assertEqual(json.load(d)["zentrale"]["port_schema"], 2)
+
+    def test_alte_installation_zieht_um(self):
+        scratch = self.ordner("Scratch-Anleitungen-Website", "start_server.py", "einstellungen.ini",
+                              "[Website]\n# Port\nport = 8001\nname = AG\n")
+        wettbewerb = self.ordner("challenge_plattform", "starter.py", ".env",
+                                 "SECRET_KEY=abc\nADMIN_PASSWORD=geheim123\n# PORT=8000\n")
+        zeitstrahl = self.ordner("zeitstrahl-werkstatt", "server.js", "einstellungen.txt",
+                                 "port = 8080 # Standard\npasswort = aus\n")
+        with open(self.pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"name": "X", "port": 8070, "passwort": ""},
+                       "apps": {"netzwerkstatt": {"port": "8081", "raumcode": "1"}}}, d)
+        z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[os.path.join(self.tmp, "apps")])
+        self.assertEqual(z.port, 8000)
+        self.assertIn("port = 8100", dateien.lesen(os.path.join(scratch, "einstellungen.ini")))
+        self.assertIn("name = AG", dateien.lesen(os.path.join(scratch, "einstellungen.ini")))
+        env = dateien.env_lesen(dateien.lesen(os.path.join(wettbewerb, ".env")))
+        self.assertEqual((env["PORT"], env["ADMIN_PASSWORD"]), ("8200", "geheim123"))
+        txt = dateien.txt_lesen(dateien.lesen(os.path.join(zeitstrahl, "einstellungen.txt")))
+        self.assertEqual(txt, {"port": "8400", "passwort": "aus"})
+        nw = z.konfig.app_werte("netzwerkstatt")
+        self.assertNotIn("port", nw)
+        self.assertEqual(nw["raumcode"], "1")
+        self.assertEqual(einstellungen.port(katalog.NACH_ID["netzwerkstatt"], None, z.konfig), 8300)
+        ports = {a["id"]: a["port"] for a in z.uebersicht("localhost")["apps"] if a["port"]}
+        self.assertEqual(ports, {"scratch-anleitungen": 8100, "challenge-plattform": 8200,
+                                 "zeitstrahl-werkstatt": 8400})
+        self.assertEqual(z.uebersicht("localhost")["naechster_port"], 8500)
+
+    def test_eigene_ports_bleiben_und_nur_einmal(self):
+        scratch = self.ordner("Scratch-Anleitungen-Website", "start_server.py", "einstellungen.ini",
+                              "[Website]\nport = 8002\n")
+        with open(self.pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"port": 8071}, "apps": {"netzwerkstatt": {"port": "9000"}}}, d)
+        suchorte = [os.path.join(self.tmp, "apps")]
+        z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=suchorte)
+        self.assertEqual(z.port, 8071)
+        self.assertEqual(z.konfig.app_werte("netzwerkstatt")["port"], "9000")
+        self.assertIn("port = 8002", dateien.lesen(os.path.join(scratch, "einstellungen.ini")))
+        # Wer später bewusst wieder 8001 einträgt, behält das auch nach einem Neustart.
+        einstellungen.speichern(z.app("scratch-anleitungen"), scratch, z.konfig, {"port": "8001"})
+        server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=suchorte)
+        self.assertIn("port = 8001", dateien.lesen(os.path.join(scratch, "einstellungen.ini")))
+
+    def test_fehlende_dateien_bekommen_neuen_port(self):
+        scratch = self.ordner("Scratch-Anleitungen-Website", "start_server.py")
+        zeitstrahl = self.ordner("zeitstrahl-werkstatt", "server.js")
+        z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[os.path.join(self.tmp, "apps")])
+        self.assertIn("port = 8100", dateien.lesen(os.path.join(scratch, "einstellungen.ini")))
+        einstellungen.startbereit(z.app("zeitstrahl-werkstatt"), zeitstrahl, z.konfig)
+        txt = dateien.txt_lesen(dateien.lesen(os.path.join(zeitstrahl, "einstellungen.txt")))
+        self.assertEqual(txt["port"], "8400")
+
+    def test_neue_env_hat_neuen_port(self):
+        wettbewerb = self.ordner("challenge_plattform", "starter.py", ".env.example", "# PORT=8000\n")
+        z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[])
+        einstellungen.speichern(katalog.NACH_ID["challenge-plattform"], wettbewerb, z.konfig,
+                                {"admin_passwort": "langesPasswort"})
+        env = dateien.env_lesen(dateien.lesen(os.path.join(wettbewerb, ".env")))
+        self.assertEqual(env["PORT"], "8200")
+
+    def test_portvorschlag_und_konflikt_mit_zentrale(self):
+        z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[])
+        ordner = os.path.join(self.tmp, "eigen")
+        os.makedirs(ordner)
+        z.konfig.eigene_app_speichern({"art": "server", "name": "A", "ordner": ordner,
+                                       "befehl": "python a.py", "port": 8500})
+        z.konfig.eigene_app_speichern({"art": "server", "name": "B", "ordner": ordner,
+                                       "befehl": "python b.py", "port": 8000})
+        daten = z.uebersicht("localhost")
+        self.assertEqual(daten["naechster_port"], 8600)
+        b = next(a for a in daten["apps"] if a["name"] == "B")
+        self.assertIn("die Schulapp-Zentrale", b["portkonflikt"])

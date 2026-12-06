@@ -539,6 +539,8 @@
         $('eigene-titel').textContent = `${app.name} bearbeiten`;
       } catch (e) { toast(e.message); return; }
     }
+    // Vorschlag für den Port: der nächste freie Hunderter ab 8500
+    if (!app && stand && stand.naechster_port) eigeneFormular.elements.port.value = stand.naechster_port;
     artAnzeigen();
     $('eigene-meldung').classList.add('versteckt');
     $('eigene-dialog').showModal();

@@ -8,11 +8,16 @@ Eingebaut sind:
 
 | App | Art | Port |
 | --- | --- | --- |
+| Schulapp-Zentrale (Startseite und Verwaltung) | Python | 8000 |
 | [Maus-Training](https://github.com/Obi-Wahn/maus-training) | HTML-Datei, zeigt die Zentrale selbst an | – |
-| [Scratch-Anleitungen](https://github.com/Obi-Wahn/Scratch-Anleitungen-Website) | Python-Server | 8001 |
-| [Coding-Wettbewerb](https://github.com/Obi-Wahn/challenge_plattform) | Python/Flask | 8000 |
-| [NetzWerkstatt](https://github.com/Obi-Wahn/NetzWerkstatt) | Programm aus den Releases | 8081 |
-| [Zeitstrahl-Werkstatt](https://github.com/Obi-Wahn/zeitstrahl-werkstatt) | Node.js | 8080 |
+| [Scratch-Anleitungen](https://github.com/Obi-Wahn/Scratch-Anleitungen-Website) | Python-Server | 8100 |
+| [Coding-Wettbewerb](https://github.com/Obi-Wahn/challenge_plattform) | Python/Flask | 8200 |
+| [NetzWerkstatt](https://github.com/Obi-Wahn/NetzWerkstatt) | Programm aus den Releases | 8300 |
+| [Zeitstrahl-Werkstatt](https://github.com/Obi-Wahn/zeitstrahl-werkstatt) | Node.js | 8400 |
+
+Die Ports gehen in Hunderterschritten, die zweite Ziffer ist die Nummer der App. Selbst ergänzte Apps bekommen 8500, 8600 usw. vorgeschlagen. Ein Tippfehler wie 8101 landet so bei keiner App. Die Zentrale trägt die Ports in die Einstellungsdateien der Apps ein, die Apps selbst müssen dafür nicht geändert werden. Ohne Zentrale gestartet nutzen sie weiter ihre eigenen Standardports.
+
+**Umstellung von älteren Versionen:** Bis Dezember 2026 lief die Zentrale auf 8070 und die Apps auf 8001, 8000, 8081 und 8080. Beim ersten Start nach dem Update stellt die Zentrale diese alten Standardports einmalig auf die neuen um. Selbst gewählte andere Ports bleiben. Danach ist die Zentrale unter `…:8000` erreichbar, Lesezeichen und ausgedruckte QR-Codes also bitte erneuern.
 
 Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen, ohne Programmieren (siehe unten).
 
@@ -64,7 +69,7 @@ oder in der Konsole `python3 starten.py` (Windows: `py starten.py`).
 
 **Mac:** Beim ersten Mal Rechtsklick auf `starten-mac.command` → „Öffnen“ → „Öffnen“. Ab macOS 15 stattdessen in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“ klicken. Beim ersten Start fragt macOS, ob Python eingehende Verbindungen annehmen darf: **„Erlauben“**. Die NetzWerkstatt muss nicht mehr extra per Rechtsklick geöffnet werden; das übernimmt die Zentrale.
 
-Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8070/verwaltung`. Beim ersten Mal legt man dort ein Passwort für die Verwaltung fest. **Das Fenster während des Unterrichts offen lassen.**
+Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8000/verwaltung`. Beim ersten Mal legt man dort ein Passwort für die Verwaltung fest. **Das Fenster während des Unterrichts offen lassen.**
 
 ## Beenden
 
@@ -80,7 +85,7 @@ Laufen beim Start trotzdem noch Apps aus einer früheren Sitzung (z. B. nach ein
 
 ## Für die Klasse
 
-Die Schülerinnen und Schüler öffnen die Adresse aus dem Fenster, z. B. `http://192.168.178.23:8070`. In der Verwaltung steht sie oben. Auf der Startseite klappt der Knopf **▦ QR-Code** oben rechts eine Fläche mit QR-Code und Adresse auf; die Kacheln rutschen dabei nur nach unten. Am Beamer können die Tablets so direkt scannen.
+Die Schülerinnen und Schüler öffnen die Adresse aus dem Fenster, z. B. `http://192.168.178.23:8000`. In der Verwaltung steht sie oben. Auf der Startseite klappt der Knopf **▦ QR-Code** oben rechts eine Fläche mit QR-Code und Adresse auf; die Kacheln rutschen dabei nur nach unten. Am Beamer können die Tablets so direkt scannen.
 
 Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sichtbar ist. Sie aktualisiert sich von selbst: Startet die Lehrkraft eine App, erscheint die Kachel nach wenigen Sekunden. Einstellen lässt sich auf der Startseite nichts.
 
@@ -160,7 +165,7 @@ Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 m
    ```bash
    ./pi-einrichten.sh
    ```
-   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz sowie Neustart und Herunterfahren aus der Verwaltung und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8070/verwaltung`.
+   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz sowie Neustart und Herunterfahren aus der Verwaltung und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8000/verwaltung`.
 3. **Apps installieren:** in der Verwaltung bei jeder App **Von GitHub installieren**. Die NetzWerkstatt holt die Zentrale passend für den Pi (ARM); dafür braucht es eine NetzWerkstatt-Version, deren Linux-Paket `netzwerkstatt-arm64` enthält.
 4. **Feste Adresse:** Die Adresse des Pi im Router reservieren (oder mit `sudo nmtui` fest einstellen), sonst ändern sich Adresse und QR-Code.
 5. **Uhrzeit:** Der Pi 4 hat keine Uhr mit Batterie. Ohne Internet läuft er mit der Zeit weiter, zu der er zuletzt lief. Mit `timedatectl` prüfen, bei Bedarf `sudo timedatectl set-timezone Europe/Berlin` und `sudo date -s "2026-10-05 08:00"`. Wichtig vor allem für den Coding-Wettbewerb (Restzeit, Zeitstempel).

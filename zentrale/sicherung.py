@@ -24,7 +24,7 @@ import tempfile
 import time
 import zipfile
 
-from . import dateien
+from . import dateien, einstellungen
 
 FORMAT = 1
 INHALT = "sicherung.json"
@@ -37,6 +37,8 @@ VORHER_BEHALTEN = 5  # automatische Sicherungen vor dem Wiederherstellen
 
 # Diese Werte der Zentrale gehören zum Rechner, nicht in die Sicherung
 ZENTRALE_BLEIBT = ("passwort", "port", "verwaltung_im_netz")
+# Je App: Ordner und ob ihre Dateien hier schon auf die neuen Ports umgestellt sind
+APP_BLEIBT = ("ordner", "port_umgezogen")
 
 
 class SicherungFehler(ValueError):
@@ -255,11 +257,13 @@ def zentrale_zusammenfuehren(aktuell, gesichert):
         if not isinstance(werte, dict):
             del neu["apps"][app_id]
             continue
-        werte.pop("ordner", None)
+        for schluessel in APP_BLEIBT:
+            werte.pop(schluessel, None)
         werte.pop("neues_passwort", None)  # einmalige Startoption, nicht nochmal setzen
     for app_id, werte in aktuell.get("apps", {}).items():
-        if werte.get("ordner"):
-            neu["apps"].setdefault(app_id, {})["ordner"] = werte["ordner"]
+        for schluessel in APP_BLEIBT:
+            if werte.get(schluessel):
+                neu["apps"].setdefault(app_id, {})[schluessel] = werte[schluessel]
     # Eigene Apps: Ordner von diesem Rechner, wenn es die App hier schon gibt
     hier = {a.get("id"): a for a in aktuell.get("eigene_apps", []) if isinstance(a, dict)}
     for eintrag in neu["eigene_apps"]:
@@ -396,6 +400,9 @@ def wiederherstellen(zentrale, pfad, auswahl, ordner_sicherungen):
                 time.sleep(0.3)  # Windows gibt Dateien manchmal erst kurz danach frei
             try:
                 _app_einspielen(zip_, app, ordner, inhalt["teile"][teil])
+                # Eine ältere Sicherung kann noch die alten Ports (8000, 8080 …) enthalten
+                zentrale.konfig.app_setzen(teil, port_umgezogen=None)
+                einstellungen.port_umziehen(app, ordner, zentrale.konfig)
             finally:
                 if lief:
                     zentrale.prozesse.starten(app, ordner, zentrale.konfig)

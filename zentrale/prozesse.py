@@ -264,6 +264,7 @@ class Prozesse:
                 return
             if not ordner or not os.path.isdir(ordner):
                 raise ValueError("Der Ordner der App wurde nicht gefunden.")
+            einstellungen.port_umziehen(app, ordner, konfig)
             fehlt = einstellungen.startbereit(app, ordner, konfig)
             if fehlt:
                 raise ValueError(fehlt)

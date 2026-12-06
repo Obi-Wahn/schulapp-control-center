@@ -24,6 +24,23 @@ import sys
 #   gross   ein großer Ordner, der nur auf Wunsch mitkommt (Häkchen in der Verwaltung).
 #           Beim Wiederherstellen kommt er dazu, gelöscht wird darin nichts.
 
+# Ports in Hunderterschritten: Die zweite Ziffer ist die App-Nummer.
+# 8000 Zentrale, 8100 Scratch, 8200 Wettbewerb, 8300 NetzWerkstatt,
+# 8400 Zeitstrahl, ab 8500 selbst ergänzte Apps.
+ZENTRALE_PORT = 8000
+ERSTER_EIGENER_PORT = 8500
+PORT_SCHRITT = 100
+
+# Bis Dezember 2026 galten andere Ports. Steht einer davon noch in den
+# Einstellungen, zieht die Zentrale ihn einmal auf das neue Schema um.
+ALTER_ZENTRALE_PORT = 8070
+ALTE_PORTS = {
+    "scratch-anleitungen": 8001,
+    "challenge-plattform": 8000,
+    "netzwerkstatt": 8081,
+    "zeitstrahl-werkstatt": 8080,
+}
+
 
 def _netzwerkstatt_programm(system=None, prozessor=None):
     """Name der ausführbaren Datei aus dem Release-Paket für dieses System."""
@@ -85,7 +102,7 @@ APPS = [
         "argumente": ["start_server.py"],
         "einstellungen_datei": "einstellungen.ini",
         "port": ("ini", "Website", "port"),
-        "standard_port": 8001,
+        "standard_port": 8100,
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/",
         "admin": {"pfad": "/", "hinweis": "Kategorien mit dem Stern markieren geht nur an diesem PC."},
@@ -117,7 +134,7 @@ APPS = [
         "argumente": ["starter.py", "--ohne-browser"],
         "einstellungen_datei": ".env",
         "port": ("env", "PORT"),
-        "standard_port": 8000,
+        "standard_port": 8200,
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/admin",
         "admin": {"pfad": "/admin", "hinweis": "Anmelden mit dem Admin-Passwort aus den Einstellungen."},
@@ -149,8 +166,7 @@ APPS = [
         "release_paket": _netzwerkstatt_paket,
         "argumente": ["-kein-browser"],
         "port": ("zentrale", "port"),
-        # 8081 statt 8080, damit sie neben der Zeitstrahl-Werkstatt laufen kann
-        "standard_port": 8081,
+        "standard_port": 8300,
         "port_argument": "-port",
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/lehrer",
@@ -185,7 +201,7 @@ APPS = [
         "argumente": ["server.js", "--kein-browser"],
         "einstellungen_datei": "einstellungen.txt",
         "port": ("txt", "port"),
-        "standard_port": 8080,
+        "standard_port": 8400,
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/lehrkraft",
         "admin": {"pfad": "/lehrkraft", "hinweis": "An diesem PC ohne Passwort, an anderen Geräten mit dem Passwort aus den Einstellungen."},

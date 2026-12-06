@@ -161,7 +161,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable "$DIENST"
 sudo systemctl restart "$DIENST"
 
-PORT=$(python3 -c "import json; print(json.load(open('zentrale-einstellungen.json')).get('zentrale', {}).get('port', 8070))" 2>/dev/null || echo 8070)
+PORT=$(python3 -c "import json; print(json.load(open('zentrale-einstellungen.json')).get('zentrale', {}).get('port', 8000))" 2>/dev/null || echo 8000)
 ADRESSE=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo
 echo "Fertig. Die Zentrale läuft und startet ab jetzt bei jedem Einschalten von selbst."
