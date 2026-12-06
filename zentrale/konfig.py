@@ -7,6 +7,7 @@ von keinem Update angefasst. Darin stehen:
 - je App: Ordner, für Schüler sichtbar, beim Start mitstarten,
   und die Werte, die nur die Zentrale kennt (z. B. Port der NetzWerkstatt)
 - selbst ergänzte Apps
+- Unterrichtsprofile: welche Apps die Klasse in einer Stunde sieht
 """
 
 import copy
@@ -28,7 +29,9 @@ STANDARD = {
     },
     "apps": {},
     "eigene_apps": [],
+    "profile": [],
 }
+MAX_PROFILE = 30
 
 EIGENE_ARTEN = ("link", "ordner", "server")
 ID_MUSTER = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -54,6 +57,8 @@ class Konfig:
                     daten[bereich].update(gelesen[bereich])
             if isinstance(gelesen.get("eigene_apps"), list):
                 daten["eigene_apps"] = [a for a in gelesen["eigene_apps"] if isinstance(a, dict)]
+            if isinstance(gelesen.get("profile"), list):
+                daten["profile"] = [p for p in gelesen["profile"] if isinstance(p, dict) and p.get("id")]
             self.daten = daten
             if self._ports_umziehen(gelesen):
                 self.speichern()
@@ -143,6 +148,47 @@ class Konfig:
             if len(self.daten["eigene_apps"]) == vorher:
                 raise ValueError("Nur selbst ergänzte Apps lassen sich entfernen.")
             self.daten["apps"].pop(app_id, None)
+            self.speichern()
+
+    # ---- Unterrichtsprofile ----
+    @property
+    def profile(self):
+        return self.daten["profile"]
+
+    def profil(self, profil_id):
+        for profil in self.profile:
+            if profil["id"] == profil_id:
+                return profil
+        raise LookupError("Dieses Profil gibt es nicht (mehr).")
+
+    def profil_speichern(self, eintrag):
+        """Neues Profil anlegen oder vorhandenes ändern. Gibt die ID zurück."""
+        name = _text(eintrag, "name", pflicht=True, laenge=40)
+        apps = eintrag.get("apps")
+        if not isinstance(apps, list):
+            raise ValueError("Ungültige Auswahl der Apps.")
+        bekannt = [a["id"] for a in self.alle_apps()]
+        apps = [a for a in bekannt if a in {str(x) for x in apps}]
+        with self.sperre:
+            if any(p["name"].lower() == name.lower() and p["id"] != eintrag.get("id") for p in self.profile):
+                raise ValueError(f"Ein Profil „{name}“ gibt es schon.")
+            neu = {"name": name, "apps": apps, "starten": bool(eintrag.get("starten"))}
+            if eintrag.get("id"):
+                profil = self.profil(str(eintrag["id"]))
+                profil.update(neu)
+            else:
+                if len(self.profile) >= MAX_PROFILE:
+                    raise ValueError(f"Mehr als {MAX_PROFILE} Profile gehen nicht.")
+                neu["id"] = freie_id(name, {p["id"] for p in self.profile})
+                self.profile.append(neu)
+                profil = neu
+            self.speichern()
+            return profil["id"]
+
+    def profil_entfernen(self, profil_id):
+        with self.sperre:
+            self.profil(profil_id)
+            self.daten["profile"] = [p for p in self.profile if p["id"] != profil_id]
             self.speichern()
 
 

@@ -214,6 +214,7 @@ class Zentrale:
                          "adresse": self.eigene_adresse()},
             "apps": apps,
             "naechster_port": self.naechster_port(),
+            "profile": self.profile_uebersicht(),
         }
 
     def naechster_port(self):
@@ -393,6 +394,50 @@ class Zentrale:
             self.konfig.app_setzen(app_id, **extra)
         if daten.get("werte"):
             einstellungen.speichern(app, self.ordner(app), self.konfig, daten["werte"])
+
+    # ---------- Unterrichtsprofile ----------
+
+    def profile_uebersicht(self):
+        """Die Profile, und welches gerade gilt (die sichtbaren Apps passen genau)."""
+        alle = self.konfig.alle_apps()
+        sichtbar = {a["id"] for a in alle if self.sichtbar(a)}
+        liste = []
+        for profil in self.konfig.profile:
+            apps = [a for a in profil.get("apps", []) if any(x["id"] == a for x in alle)]
+            liste.append({"id": profil["id"], "name": profil["name"], "apps": apps,
+                          "starten": profil.get("starten", False), "aktiv": set(apps) == sichtbar})
+        return {"liste": liste, "alle_sichtbar": len(sichtbar) == len(alle)}
+
+    def sichtbarkeit_setzen(self, sichtbare):
+        """Blendet Apps ein und aus, ohne sie zu starten oder zu stoppen."""
+        with self.konfig.sperre:
+            for app in self.konfig.alle_apps():
+                self.konfig.daten["apps"].setdefault(app["id"], {})["sichtbar"] = app["id"] in sichtbare
+            self.konfig.speichern()
+
+    def profil_anwenden(self, profil_id):
+        profil = self.konfig.profil(profil_id)
+        apps = set(profil.get("apps", []))
+        self.sichtbarkeit_setzen(apps)
+        gestartet, fehler = [], []
+        if profil.get("starten"):
+            for app in self.konfig.alle_apps():
+                if app["id"] not in apps or app["art"] != "server" or self.prozesse.laeuft(app["id"]):
+                    continue
+                ordner = self.ordner(app)
+                if not ordner or not einstellungen.ist_app_ordner(app, ordner):
+                    continue
+                if self.zustand(app, ordner)["zustand"] == "extern":
+                    continue
+                try:
+                    self.starten(app["id"])
+                    gestartet.append(app["name"])
+                except (ValueError, LookupError, OSError) as fehler_:
+                    fehler.append(f"{app['name']}: {fehler_}")
+        return {"name": profil["name"], "gestartet": gestartet, "fehler": fehler}
+
+    def alle_zeigen(self):
+        self.sichtbarkeit_setzen({a["id"] for a in self.konfig.alle_apps()})
 
     def eigene_app_speichern(self, daten):
         app_id = self.konfig.eigene_app_speichern(daten)
@@ -839,6 +884,17 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, {"ok": True})
             if pfad == "/api/sicherung/wiederherstellen":
                 return self.senden(200, z.sicherung_wiederherstellen(daten.get("kennung"), daten.get("teile")))
+            if pfad == "/api/profile":
+                return self.senden(200, {"id": z.konfig.profil_speichern(daten)})
+            if pfad == "/api/alle-zeigen":
+                z.alle_zeigen()
+                return self.senden(200, {"ok": True})
+            m = re.match(r"^/api/profile/([a-z0-9-]+)/(anwenden|entfernen)$", pfad)
+            if m:
+                if m.group(2) == "anwenden":
+                    return self.senden(200, z.profil_anwenden(m.group(1)))
+                z.konfig.profil_entfernen(m.group(1))
+                return self.senden(200, {"ok": True})
             if pfad == "/api/eigene-apps":
                 return self.senden(200, {"id": z.eigene_app_speichern(daten)})
             m = re.match(r"^/api/apps/([a-z0-9-]+)/([a-z]+)$", pfad)

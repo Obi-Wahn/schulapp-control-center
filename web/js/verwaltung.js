@@ -198,6 +198,7 @@
       $(id).title = titel;
     }
     selbstZeichnen();
+    profileZeichnen();
     const liste = $('apps');
     const offen = document.activeElement && liste.contains(document.activeElement)
       ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
@@ -594,6 +595,85 @@
       $('zentrale-meldung').textContent = fehler.message;
       $('zentrale-meldung').classList.remove('versteckt');
     }
+  });
+
+  // ---------- Unterrichtsprofile ----------
+
+  function profileZeichnen() {
+    const profile = stand.profile || { liste: [] };
+    const knoepfe = $('profile-knoepfe');
+    const fokus = document.activeElement && knoepfe.contains(document.activeElement) ? document.activeElement.dataset.fokus : null;
+    const alle = el('button', {
+      type: 'button', klasse: 'profil' + (profile.alle_sichtbar ? ' aktiv' : ''), 'aria-pressed': String(profile.alle_sichtbar),
+      'data-fokus': 'alle', text: 'Alle zeigen', title: 'Alle Apps für die Klasse einblenden',
+      onclick: async () => {
+        try { await api('/api/alle-zeigen', {}); toast('Die Klasse sieht jetzt alle Apps.'); } catch (e) { toast(e.message); }
+        laden();
+      },
+    });
+    const liste = profile.liste.map((p) => el('span', { klasse: 'profil-paar' + (p.aktiv ? ' aktiv' : '') },
+      el('button', {
+        type: 'button', klasse: 'profil' + (p.aktiv ? ' aktiv' : ''), 'aria-pressed': String(p.aktiv), 'data-fokus': `p-${p.id}`,
+        title: `${p.apps.length} App${p.apps.length === 1 ? '' : 's'}: ${p.apps.map((id) => (stand.apps.find((a) => a.id === id) || {}).name).filter(Boolean).join(', ') || 'keine'}`
+          + (p.starten ? '. Startet gestoppte Apps mit.' : ''),
+        onclick: () => profilAnwenden(p), text: p.name,
+      }),
+      el('button', { type: 'button', klasse: 'profil-bearbeiten', 'aria-label': `Profil „${p.name}“ bearbeiten`, title: 'Bearbeiten',
+        'data-fokus': `b-${p.id}`, onclick: () => oeffneProfil(p), text: '✎' })));
+    const neu = el('button', { type: 'button', klasse: 'profil neu', 'data-fokus': 'neu', onclick: () => oeffneProfil(null),
+      text: '＋ Auswahl als Profil speichern', title: 'Die gerade sichtbaren Apps als neues Profil speichern' });
+    knoepfe.replaceChildren(alle, ...liste, neu);
+    if (fokus) knoepfe.querySelector(`[data-fokus="${CSS.escape(fokus)}"]`)?.focus();
+  }
+
+  async function profilAnwenden(profil) {
+    try {
+      const antwort = await api(`/api/profile/${profil.id}/anwenden`, {});
+      let text = `Profil „${antwort.name}“: Die Klasse sieht jetzt ${profil.apps.length === 1 ? 'eine App' : `${profil.apps.length} Apps`}.`;
+      if (antwort.gestartet.length) text += ` Gestartet: ${antwort.gestartet.join(', ')}.`;
+      if (antwort.fehler.length) text += ` Nicht gestartet: ${antwort.fehler.join('; ')}`;
+      toast(text);
+    } catch (e) { toast(e.message); }
+    laden();
+  }
+
+  const profilFormular = $('profil-formular');
+  function oeffneProfil(profil) {
+    profilFormular.reset();
+    profilFormular.elements.id.value = profil ? profil.id : '';
+    profilFormular.elements.name.value = profil ? profil.name : '';
+    profilFormular.elements.starten.checked = profil ? profil.starten : false;
+    $('profil-titel').textContent = profil ? `Profil „${profil.name}“` : 'Neues Unterrichtsprofil';
+    const gewaehlt = new Set(profil ? profil.apps : stand.apps.filter((a) => a.sichtbar).map((a) => a.id));
+    $('profil-apps').replaceChildren(...stand.apps.map((a) => el('label', { klasse: 'schalter' },
+      el('input', { type: 'checkbox', 'data-app': a.id, checked: gewaehlt.has(a.id) }),
+      el('span', { klasse: 'text' }, el('span', { text: `${a.symbol} ${a.name}` }),
+        a.installiert ? null : el('span', { klasse: 'klein', text: 'nicht installiert' })))));
+    $('profil-entfernen').classList.toggle('versteckt', !profil);
+    $('profil-meldung').classList.add('versteckt');
+    $('profil-dialog').showModal();
+  }
+
+  profilFormular.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = profilFormular.elements;
+    const apps = [...$('profil-apps').querySelectorAll('[data-app]:checked')].map((h) => h.dataset.app);
+    try {
+      await api('/api/profile', { id: f.id.value || undefined, name: f.name.value, apps, starten: f.starten.checked });
+      $('profil-dialog').close();
+      toast(f.id.value ? 'Profil gespeichert.' : `Profil „${f.name.value.trim()}“ angelegt. Ein Klick darauf zeigt der Klasse diese Apps.`);
+      laden();
+    } catch (fehler) {
+      $('profil-meldung').textContent = fehler.message;
+      $('profil-meldung').classList.remove('versteckt');
+    }
+  });
+
+  $('profil-entfernen').addEventListener('click', async () => {
+    const id = profilFormular.elements.id.value;
+    if (!id || !confirm(`Das Profil „${profilFormular.elements.name.value}“ löschen? Die Apps bleiben, wie sie sind.`)) return;
+    try { await api(`/api/profile/${id}/entfernen`, {}); $('profil-dialog').close(); toast('Profil gelöscht.'); } catch (e) { toast(e.message); }
+    laden();
   });
 
   // ---------- Zustand des Pi ----------

@@ -48,6 +48,13 @@
       <button id="selbst-knopf" type="button" class="haupt">Zentrale aktualisieren</button>
     </span>
   </div>
+  <section id="profile-leiste" class="profile-leiste" aria-labelledby="profile-titel">
+    <div class="profile-kopf">
+      <h2 id="profile-titel">Unterrichtsprofile</h2>
+      <span class="leise">Welche Apps die Klasse sieht. Laufende Apps laufen weiter.</span>
+    </div>
+    <div id="profile-knoepfe" class="profile-knoepfe"></div>
+  </section>
   <div id="apps" class="app-liste" aria-live="polite"></div>
 </main>
 
@@ -141,6 +148,26 @@
     </div>
     <div id="eigene-meldung" class="meldung fehler versteckt" role="alert"></div>
     <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="submit" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Unterrichtsprofil -->
+<dialog id="profil-dialog">
+  <form id="profil-formular">
+    <h2 id="profil-titel">Unterrichtsprofil</h2>
+    <p class="hilfe">Ein Klick auf das Profil zeigt der Klasse genau diese Apps. Alle anderen werden ausgeblendet, aber nicht gestoppt.</p>
+    <input type="hidden" name="id">
+    <label for="p-name">Name</label>
+    <input id="p-name" name="name" maxlength="40" required placeholder="z. B. Scratch-AG oder Geschichte 7b">
+    <label>Diese Apps sieht die Klasse</label>
+    <div id="profil-apps" class="auswahl-liste"></div>
+    <label class="schalter"><input type="checkbox" name="starten"> Gestoppte Apps aus diesem Profil gleich mitstarten</label>
+    <div id="profil-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" id="profil-entfernen" class="gefahr versteckt">Profil löschen</button>
       <button type="button" data-schliessen>Abbrechen</button>
       <button type="submit" class="haupt">Speichern</button>
     </div>

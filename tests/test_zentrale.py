@@ -1149,6 +1149,95 @@ class MesswerteTest(unittest.TestCase):
         return self._tmp
 
 
+class ProfileTest(unittest.TestCase):
+    """Unterrichtsprofile: Apps für die Klasse ein- und ausblenden, ohne sie zu stoppen."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.z.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
+        ordner = os.path.join(self.tmp, "seite")
+        os.makedirs(ordner)
+        self.mini = self.z.eigene_app_speichern({"art": "server", "name": "Mini", "ordner": ordner,
+                                                 "port": freier_port(), "befehl": "python -m http.server"})
+        self.link = self.z.eigene_app_speichern({"art": "link", "name": "Lexikon", "url": "https://example.org"})
+
+    def sichtbar(self):
+        return {a["id"] for a in self.z.konfig.alle_apps() if self.z.sichtbar(a)}
+
+    def test_speichern_anwenden_alle_zeigen(self):
+        alle = {a["id"] for a in self.z.konfig.alle_apps()}
+        pid = self.z.konfig.profil_speichern({"name": "Scratch-AG", "apps": ["scratch-anleitungen", self.link, "gibt-es-nicht"]})
+        self.assertEqual(self.z.konfig.profil(pid)["apps"], ["scratch-anleitungen", self.link])
+        with self.assertRaises(ValueError):
+            self.z.konfig.profil_speichern({"name": "scratch-ag", "apps": []})
+        uebersicht = self.z.profile_uebersicht()
+        self.assertTrue(uebersicht["alle_sichtbar"])
+        self.assertFalse(uebersicht["liste"][0]["aktiv"])
+
+        with mock.patch.object(self.z, "starten") as starten:
+            antwort = self.z.profil_anwenden(pid)
+        starten.assert_not_called()  # „mitstarten“ ist aus
+        self.assertEqual(antwort["name"], "Scratch-AG")
+        self.assertEqual(self.sichtbar(), {"scratch-anleitungen", self.link})
+        uebersicht = self.z.profile_uebersicht()
+        self.assertTrue(uebersicht["liste"][0]["aktiv"])
+        self.assertFalse(uebersicht["alle_sichtbar"])
+
+        self.z.alle_zeigen()
+        self.assertEqual(self.sichtbar(), alle)
+
+        # Umbenennen, dann löschen; die Sichtbarkeit bleibt
+        self.z.konfig.profil_speichern({"id": pid, "name": "Scratch", "apps": [self.link]})
+        self.assertEqual(self.z.konfig.profil(pid)["name"], "Scratch")
+        self.z.konfig.profil_entfernen(pid)
+        with self.assertRaises(LookupError):
+            self.z.konfig.profil(pid)
+        self.assertEqual(self.sichtbar(), alle)
+
+    def test_profil_startet_gestoppte_apps(self):
+        pid = self.z.konfig.profil_speichern({"name": "Mit Start", "apps": [self.mini, self.link], "starten": True})
+        with mock.patch.object(self.z, "starten") as starten:
+            antwort = self.z.profil_anwenden(pid)
+        starten.assert_called_once_with(self.mini)
+        self.assertEqual(antwort["gestartet"], ["Mini"])
+
+    def test_profile_bleiben_nach_neustart_und_ueber_http(self):
+        pid = self.z.konfig.profil_speichern({"name": "Geschichte 7b", "apps": ["zeitstrahl-werkstatt"]})
+        wieder = konfig.Konfig(self.z.konfig.pfad)
+        self.assertEqual(wieder.profil(pid)["name"], "Geschichte 7b")
+
+        self.z.konto.passwort_setzen("geheim1")
+        port = freier_port()
+        httpd = server.erstellen(self.z, port, "127.0.0.1")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        oeffner = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(), urllib.request.ProxyHandler({}))
+
+        def post(pfad, daten):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{pfad}", data=json.dumps(daten).encode(),
+                                         headers={"Content-Type": "application/json", "X-Zentrale": "1"})
+            try:
+                with oeffner.open(req) as antwort:
+                    return antwort.status, json.loads(antwort.read())
+            except urllib.error.HTTPError as fehler:
+                return fehler.code, json.loads(fehler.read())
+
+        self.assertEqual(post(f"/api/profile/{pid}/anwenden", {})[0], 401)
+        post("/api/anmelden", {"passwort": "geheim1"})
+        self.assertEqual(post(f"/api/profile/{pid}/anwenden", {})[0], 200)
+        with oeffner.open(f"http://127.0.0.1:{port}/api/verwaltung") as antwort:
+            daten = json.loads(antwort.read())
+        self.assertTrue(daten["profile"]["liste"][0]["aktiv"])
+        self.assertEqual([a["id"] for a in daten["apps"] if a["sichtbar"]], ["zeitstrahl-werkstatt"])
+        self.assertEqual(post("/api/alle-zeigen", {})[0], 200)
+        self.assertEqual(post("/api/profile", {"name": "", "apps": []})[0], 400)
+        self.assertEqual(post("/api/profile/gibt-es-nicht/anwenden", {})[0], 404)
+        self.assertEqual(post(f"/api/profile/{pid}/entfernen", {})[0], 200)
+
+
 if __name__ == "__main__":
     unittest.main()
 
