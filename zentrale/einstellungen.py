@@ -101,6 +101,45 @@ def port(app, ordner, konfig):
         return app["standard_port"]
 
 
+def port_umziehen(app, ordner, konfig):
+    """Einmal je App: alten Standardport (oder keinen) auf das neue Schema setzen.
+
+    Die Apps lesen ihren Port selbst aus ihren Einstellungsdateien. Fehlt er dort,
+    nehmen sie ihren eigenen Standard (z. B. 8000 beim Wettbewerb), den die
+    Zentrale inzwischen selbst nutzt. Deshalb schreibt die Zentrale den Port
+    hinein. Ein selbst gewählter anderer Port bleibt, wie er ist.
+    Gibt True zurück, wenn etwas geändert wurde.
+    """
+    if app.get("eigene") or app.get("art") != "server" or app["id"] not in katalog.ALTE_PORTS:
+        return False
+    if konfig.app_werte(app["id"]).get("port_umgezogen"):
+        return False
+    if app["port"][0] != "zentrale" and not (ordner and ist_app_ordner(app, ordner)):
+        return False  # noch nicht installiert, später nachholen
+    alt = wert_lesen(app, ordner, konfig, app["port"])
+    geaendert = False
+    try:
+        alt_zahl = int(alt) if alt not in (None, "") else None
+    except (TypeError, ValueError):
+        alt_zahl = -1  # unlesbar: nicht anfassen
+    if alt_zahl is None or alt_zahl == katalog.ALTE_PORTS[app["id"]]:
+        if app["port"][0] == "zentrale":
+            konfig.app_setzen(app["id"], port=None)  # dann gilt standard_port
+        else:
+            speichern(app, ordner, konfig, {"port": app["standard_port"]})
+        geaendert = alt_zahl is not None or app["port"][0] != "zentrale"
+    konfig.app_setzen(app["id"], port_umgezogen=True)
+    return geaendert
+
+
+def naechster_freier_port(belegt):
+    """Vorschlag für eine neue App: 8500, 8600, … der erste freie Hunderter."""
+    port = katalog.ERSTER_EIGENER_PORT
+    while port in belegt and port + katalog.PORT_SCHRITT <= 65535:
+        port += katalog.PORT_SCHRITT
+    return port
+
+
 def zeitstrahl_hash(passwort):
     """Wie crypto.scryptSync(pw.normalize('NFC'), salt, 32) in server.js.
 
@@ -209,7 +248,8 @@ def speichern(app, ordner, konfig, eingaben):
 def _neue_env(ordner):
     """Eine .env für die Challenge-Plattform wie ihr starter.py sie anlegt."""
     vorlage = dateien.lesen(os.path.join(ordner, ".env.example")) or ""
-    return dateien.env_setzen(vorlage, {"SECRET_KEY": secrets.token_hex(32)})
+    return dateien.env_setzen(vorlage, {"SECRET_KEY": secrets.token_hex(32),
+                                        "PORT": str(katalog.NACH_ID["challenge-plattform"]["standard_port"])})
 
 
 def startbereit(app, ordner, konfig):
@@ -225,7 +265,8 @@ def startbereit(app, ordner, konfig):
             # Sonst fragt der Server im Fenster nach, das es hier nicht gibt.
             text = dateien.lesen(os.path.join(ordner, "einstellungen.txt"))
             if text is None:
-                text = "# Einstellungen für den Klassenserver der Zeitstrahl-Werkstatt\nport = 8080\n"
+                text = ("# Einstellungen für den Klassenserver der Zeitstrahl-Werkstatt\n"
+                        f"port = {app['standard_port']}\n")
             dateien.sicher_schreiben(os.path.join(ordner, "einstellungen.txt"),
                                      dateien.txt_setzen(text, {"passwort": "aus"}))
     return None

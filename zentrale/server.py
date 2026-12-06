@@ -12,7 +12,7 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import aktualisieren, einstellungen, konfig as konfig_modul, system
+from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, system
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -69,13 +69,22 @@ class Zentrale:
         self.versionen = {}
         self.auftraege = {}
         self.sperre = threading.Lock()
-        self.port = int(self.konfig.zentrale.get("port", 8070))
+        self.port = int(self.konfig.zentrale.get("port", katalog.ZENTRALE_PORT))
         self.beenden_ausloesen = None  # setzt starten.py: hält den Webserver an
         self.neustart_gewuenscht = False  # liest starten.py nach dem Anhalten: neu starten?
         self.gestartet = f"{time.time():.3f}"  # ändert sich bei jedem Start, die Verwaltung merkt so den Neustart
         self.selbst_version = None
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
+        self.ports_umziehen()
+
+    def ports_umziehen(self):
+        """Ältere Installationen einmal auf die neuen Ports (8100, 8200, …) setzen."""
+        for app in self.konfig.alle_apps():
+            try:
+                einstellungen.port_umziehen(app, self.ordner(app), self.konfig)
+            except (OSError, ValueError) as fehler:
+                print(f"[Zentrale] Port von {app['name']} nicht umgestellt: {fehler}")
 
     def eigene_adresse(self):
         return f"http://{lan_adresse()}:{self.port}/"
@@ -178,6 +187,8 @@ class Zentrale:
             apps.append(eintrag)
         for eintrag in apps:
             andere = [n for n in ports.get(eintrag["port"], []) if n != eintrag["name"]]
+            if eintrag["port"] == self.port:
+                andere.insert(0, "die Schulapp-Zentrale")
             eintrag["portkonflikt"] = andere
         z = self.konfig.zentrale
         uebernommen = [self.konfig.app(a)["name"] for a in self.prozesse.uebernommen
@@ -195,7 +206,16 @@ class Zentrale:
                          "thema": z.get("thema", "wald"), "modus": z.get("modus", "auto"),
                          "adresse": self.eigene_adresse()},
             "apps": apps,
+            "naechster_port": self.naechster_port(),
         }
+
+    def naechster_port(self):
+        """Vorschlag für „App hinzufügen“: der erste freie Hunderter ab 8500."""
+        belegt = {self.port}
+        for app in self.konfig.alle_apps():
+            if app["art"] == "server":
+                belegt.add(einstellungen.port(app, self.ordner(app), self.konfig))
+        return einstellungen.naechster_freier_port(belegt)
 
     def auftrag(self, app_id, titel, arbeit):
         """Lange Arbeiten (Aktualisieren, Installieren) im Hintergrund."""

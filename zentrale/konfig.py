@@ -21,8 +21,10 @@ STANDARD = {
     "zentrale": {
         "name": "Unsere Schul-Apps",
         "untertitel": "Tippe auf eine App, um sie zu öffnen.",
-        "port": 8070,
+        "port": katalog.ZENTRALE_PORT,
         "passwort": "",
+        # 2 = Ports in Hunderterschritten (8000, 8100, …), siehe katalog.py
+        "port_schema": 2,
     },
     "apps": {},
     "eigene_apps": [],
@@ -53,6 +55,23 @@ class Konfig:
             if isinstance(gelesen.get("eigene_apps"), list):
                 daten["eigene_apps"] = [a for a in gelesen["eigene_apps"] if isinstance(a, dict)]
             self.daten = daten
+            if self._ports_umziehen(gelesen):
+                self.speichern()
+
+    def _ports_umziehen(self, gelesen):
+        """Ältere Einstellungen: Port der Zentrale von 8070 auf 8000.
+
+        Die Ports der Apps zieht einstellungen.port_umziehen() je App um,
+        weil dafür ihre Ordner gebraucht werden.
+        """
+        alt = gelesen.get("zentrale") if isinstance(gelesen.get("zentrale"), dict) else {}
+        if alt.get("port_schema", 1) >= 2:
+            return False
+        zentrale = self.daten["zentrale"]
+        if _als_zahl(alt.get("port")) in (None, katalog.ALTER_ZENTRALE_PORT):
+            zentrale["port"] = katalog.ZENTRALE_PORT
+        zentrale["port_schema"] = 2
+        return True
 
     def speichern(self):
         with self.sperre:
@@ -125,6 +144,13 @@ class Konfig:
                 raise ValueError("Nur selbst ergänzte Apps lassen sich entfernen.")
             self.daten["apps"].pop(app_id, None)
             self.speichern()
+
+
+def _als_zahl(wert):
+    try:
+        return int(wert)
+    except (TypeError, ValueError):
+        return None
 
 
 def freie_id(name, vergeben):
