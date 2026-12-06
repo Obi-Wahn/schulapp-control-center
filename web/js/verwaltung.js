@@ -545,12 +545,6 @@
     try { await api('/api/abmelden', {}); } catch (e) { /* egal */ }
     location.reload();
   });
-  $('qr-knopf').addEventListener('click', () => {
-    const adresse = stand.zentrale.adresse;
-    $('qr-bild').innerHTML = NWQR.svg(adresse, 360);
-    $('qr-adresse').textContent = adresse.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    $('qr-dialog').showModal();
-  });
   for (const knopf of document.querySelectorAll('[data-schliessen]')) {
     knopf.addEventListener('click', () => knopf.closest('dialog').close());
   }

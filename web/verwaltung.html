@@ -27,7 +27,6 @@
       <div class="adresse" id="adresse">…</div>
     </div>
     <div class="rechts">
-      <button id="qr-knopf" type="button">▦ QR-Code für den Beamer</button>
       <button id="alle-stoppen-knopf" type="button" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
       <button id="beenden-knopf" type="button" title="Alle Apps stoppen und die Zentrale beenden">⏻ Zentrale beenden</button>
       <button id="neustart-knopf" type="button" class="versteckt">↻ Pi neu starten</button>
@@ -177,17 +176,7 @@
   </form>
 </dialog>
 
-<!-- QR -->
-<dialog id="qr-dialog">
-  <div class="inhalt qr-gross">
-    <div id="qr-bild"></div>
-    <div class="adresse" id="qr-adresse"></div>
-    <p class="leise">Mit der Kamera scannen oder die Adresse im Browser eintippen.</p>
-    <button type="button" class="haupt" data-schliessen>Schließen</button>
-  </div>
-</dialog>
 
-<script src="/js/qr.js"></script>
 <script src="/js/verwaltung.js"></script>
 </body>
 </html>

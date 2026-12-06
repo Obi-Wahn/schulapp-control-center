@@ -41,7 +41,7 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 1. [Python](https://www.python.org/downloads/) installieren.
 2. Auf dieser Seite **Code → Download ZIP**, entpacken, am besten in denselben Ordner wie die Schul-Apps.
 3. `starten-windows.bat` (Windows) bzw. `starten-mac.command` (Mac) doppelklicken, Passwort festlegen, Apps starten.
-4. Die Adresse oben in der Verwaltung oder den **QR-Code** an den Beamer: Die Klasse sieht alle freigegebenen Apps.
+4. Die Startseite für die Klasse (Adresse oben in der Verwaltung) an den Beamer und dort **▦ QR-Code** aufklappen: Die Klasse sieht alle freigegebenen Apps.
 
 ## Einrichten (einmalig)
 
@@ -79,7 +79,7 @@ Laufen beim Start trotzdem noch Apps aus einer früheren Sitzung (z. B. nach ein
 
 ## Für die Klasse
 
-Die Schülerinnen und Schüler öffnen die Adresse aus dem Fenster, z. B. `http://192.168.178.23:8070`. In der Verwaltung steht sie oben, mit **QR-Code für den Beamer**.
+Die Schülerinnen und Schüler öffnen die Adresse aus dem Fenster, z. B. `http://192.168.178.23:8070`. In der Verwaltung steht sie oben. Auf der Startseite klappt der Knopf **▦ QR-Code** oben rechts eine Fläche mit QR-Code und Adresse auf; die Kacheln rutschen dabei nur nach unten. Am Beamer können die Tablets so direkt scannen.
 
 Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sichtbar ist. Sie aktualisiert sich von selbst: Startet die Lehrkraft eine App, erscheint die Kachel nach wenigen Sekunden. Einstellen lässt sich auf der Startseite nichts.
 
