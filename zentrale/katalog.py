@@ -18,12 +18,19 @@ import sys
 #        ("zentrale", Schlüssel)         nur in zentrale.ini (z. B. Startoptionen)
 
 
-def _netzwerkstatt_programm():
+def _netzwerkstatt_programm(system=None, prozessor=None):
     """Name der ausführbaren Datei aus dem Release-Paket für dieses System."""
-    if sys.platform.startswith("win"):
+    system = system or sys.platform
+    prozessor = (prozessor or platform.machine()).lower()
+    if system.startswith("win"):
         return "NetzWerkstatt.exe"
-    if sys.platform == "darwin":
-        return "netzwerkstatt-apple" if platform.machine() == "arm64" else "netzwerkstatt-intel"
+    if system == "darwin":
+        return "netzwerkstatt-apple" if prozessor == "arm64" else "netzwerkstatt-intel"
+    # Linux: PC oder Raspberry Pi (64-Bit-Pi-OS meldet aarch64, 32-Bit armv7l)
+    if prozessor in ("aarch64", "arm64"):
+        return "netzwerkstatt-arm64"
+    if prozessor.startswith("arm"):
+        return "netzwerkstatt-arm"
     return "netzwerkstatt"
 
 
@@ -33,6 +40,13 @@ def _netzwerkstatt_paket():
     if sys.platform == "darwin":
         return "NetzWerkstatt-Mac.zip"
     return "NetzWerkstatt-Linux.tar.gz"
+
+
+def node_hinweis():
+    """Wie man Node.js auf diesem System bekommt."""
+    if sys.platform.startswith("linux"):
+        return "Bitte im Terminal installieren: sudo apt install nodejs"
+    return "Bitte von nodejs.org die Version „LTS“ installieren."
 
 
 APPS = [
@@ -170,7 +184,7 @@ APPS = [
             {"name": "passwort", "titel": "Passwort für die Lehrkraft-Ansicht an anderen Geräten (mind. 6 Zeichen)",
              "art": "passwort", "ort": ("txt", "passwort"), "min": 6, "hash": "scrypt"},
         ],
-        "hinweis_einstellungen": "Braucht Node.js auf diesem Rechner (nodejs.org, Version „LTS“).",
+        "hinweis_einstellungen": "Braucht Node.js auf diesem Rechner (nodejs.org, Version „LTS“; unter Linux und auf dem Raspberry Pi: sudo apt install nodejs).",
     },
 ]
 

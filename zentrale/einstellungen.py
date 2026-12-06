@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import unicodedata
 
-from . import dateien
+from . import dateien, katalog
 
 
 def pfad_bereinigen(text):
@@ -116,7 +116,7 @@ def zeitstrahl_hash(passwort):
         # für die Zeitstrahl-Werkstatt ohnehin, also rechnet Node den Hash aus.
         node = shutil.which("node")
         if not node:
-            raise ValueError("Für dieses Passwort wird Node.js gebraucht (nodejs.org).")
+            raise ValueError("Für dieses Passwort wird Node.js gebraucht. " + katalog.node_hinweis())
         js = ("let d='';process.stdin.on('data',c=>d+=c).on('end',()=>process.stdout.write("
               "require('crypto').scryptSync(d,process.argv[1],32).toString('hex')))")
         ergebnis = subprocess.run([node, "-e", js, salt], input=passwort, capture_output=True,

@@ -386,6 +386,74 @@ class PrivateRepositoriesTest(unittest.TestCase):
         self.assertIn("local changes", str(fehler))
 
 
+class RaspberryPiTest(unittest.TestCase):
+    """Auf dem Raspberry Pi (ARM) startet die Zentrale das passende NetzWerkstatt-Programm."""
+
+    def test_netzwerkstatt_programm_je_prozessor(self):
+        p = katalog._netzwerkstatt_programm
+        self.assertEqual(p("linux", "aarch64"), "netzwerkstatt-arm64")
+        self.assertEqual(p("linux", "armv7l"), "netzwerkstatt-arm")
+        self.assertEqual(p("linux", "x86_64"), "netzwerkstatt")
+        self.assertEqual(p("darwin", "arm64"), "netzwerkstatt-apple")
+        self.assertEqual(p("darwin", "x86_64"), "netzwerkstatt-intel")
+        self.assertEqual(p("win32", "AMD64"), "NetzWerkstatt.exe")
+
+    def test_fehlendes_programm_nennt_den_namen(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        k = konfig.Konfig(os.path.join(tmp, "z.json"))
+        app = katalog.NACH_ID["netzwerkstatt"]
+        with mock.patch.object(katalog.platform, "machine", return_value="aarch64"), \
+                mock.patch.object(katalog.sys, "platform", "linux"):
+            with self.assertRaisesRegex(ValueError, "netzwerkstatt-arm64"):
+                prozesse.Prozesse(os.path.join(tmp, "logs")).befehl(app, tmp, k, 8081)
+
+    def test_node_hinweis_unter_linux(self):
+        with mock.patch.object(katalog.sys, "platform", "linux"):
+            self.assertIn("apt install nodejs", katalog.node_hinweis())
+        with mock.patch.object(katalog.sys, "platform", "darwin"):
+            self.assertIn("nodejs.org", katalog.node_hinweis())
+
+
+class StartoptionenTest(unittest.TestCase):
+    """--passwort und --verwaltung-im-netz für Rechner ohne Bildschirm."""
+
+    def setUp(self):
+        import starten
+        self.starten = starten
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+
+    def eingaben(self, *werte):
+        reihe = iter(werte)
+        return lambda _frage: next(reihe)
+
+    def test_passwort_festlegen(self):
+        with mock.patch("sys.stdout", new=io.StringIO()):
+            ok = self.starten.passwort_festlegen(self.zentrale, self.eingaben("geheim1", "geheim1"))
+        self.assertTrue(ok)
+        self.assertTrue(self.zentrale.konto.eingerichtet)
+        self.assertTrue(konto.hash_pruefen("geheim1", self.zentrale.konfig.zentrale["passwort"]))
+
+    def test_passwort_verschieden_oder_zu_kurz(self):
+        with mock.patch("sys.stdout", new=io.StringIO()):
+            ok = self.starten.passwort_festlegen(
+                self.zentrale, self.eingaben("geheim1", "geheim2", "kurz", "kurz", "x", "y"))
+        self.assertFalse(ok)
+        self.assertFalse(self.zentrale.konto.eingerichtet)
+
+    def test_kommandozeile(self):
+        with mock.patch.object(self.starten.server, "Zentrale", return_value=self.zentrale), \
+                mock.patch.object(self.starten.getpass, "getpass", side_effect=["geheim1", "geheim1"]), \
+                mock.patch("sys.stdout", new=io.StringIO()):
+            with self.assertRaises(SystemExit) as ende:
+                self.starten.main(["--passwort", "--verwaltung-im-netz"])
+        self.assertEqual(ende.exception.code, 0)
+        self.assertTrue(self.zentrale.konfig.zentrale["verwaltung_im_netz"])
+        self.assertTrue(self.zentrale.konto.eingerichtet)
+
+
 class KontoTest(unittest.TestCase):
     def test_hash(self):
         h = konto.hash_bilden("geheim1")

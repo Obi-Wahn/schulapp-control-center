@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 
-from . import einstellungen
+from . import einstellungen, katalog
 
 
 WINDOWS = sys.platform.startswith("win")
@@ -221,7 +221,7 @@ class Prozesse:
             node = shutil.which("node")
             if not node:
                 raise ValueError("Node.js ist auf diesem Rechner nicht installiert. "
-                                 "Bitte von nodejs.org die Version „LTS“ installieren.")
+                                 + katalog.node_hinweis())
             befehl = [node, *argumente]
         elif art == "programm":
             programm = os.path.join(ordner, app["programm"]())
@@ -235,8 +235,8 @@ class Prozesse:
                 befehl = [shutil.which("go"), "run", ".", *argumente,
                           "-daten", os.path.join(ordner, "netzwerkstatt-daten.json")]
             else:
-                raise ValueError("Das Programm fehlt im Ordner. Mit „Aktualisieren“ "
-                                 "holt die Zentrale das passende Paket von GitHub.")
+                raise ValueError(f"Das Programm „{app['programm']()}“ für diesen Rechner fehlt im Ordner. "
+                                 "Mit „Aktualisieren“ holt die Zentrale das passende Paket von GitHub.")
             befehl += [app["port_argument"], str(port)]
             werte = konfig.app_werte(app["id"])
             for feld in app.get("felder", []):
