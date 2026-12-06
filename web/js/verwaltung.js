@@ -187,6 +187,15 @@
       ? `„${alte[0]}“ lief noch von einer früheren Sitzung der Zentrale und wurde übernommen.`
       : `${alte.map((n) => `„${n}“`).join(', ')} liefen noch von einer früheren Sitzung der Zentrale und wurden übernommen.`;
     $('alle-stoppen-knopf').disabled = !stand.laufend;
+    const system = stand.system || {};
+    for (const [id, text, titel] of [
+      ['neustart-knopf', `↻ ${system.geraet} neu starten`, 'Alle Apps stoppen und das Gerät neu starten'],
+      ['herunterfahren-knopf', `⏼ ${system.geraet} herunterfahren`, 'Alle Apps stoppen und das Gerät ausschalten'],
+    ]) {
+      $(id).classList.toggle('versteckt', !system.verfuegbar);
+      $(id).textContent = text;
+      $(id).title = titel;
+    }
     const liste = $('apps');
     const offen = document.activeElement && liste.contains(document.activeElement)
       ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
@@ -255,6 +264,57 @@
       innerHTML: '<h1>Die Zentrale ist beendet.</h1><p>Alle Apps sind gestoppt. Du kannst dieses Fenster schließen.</p>'
         + '<p class="leise">Zum Neustart die Startdatei der Zentrale wieder öffnen.</p>',
     }));
+  }
+
+  function hinweisSeite(titel, ...absaetze) {
+    clearInterval(takt);
+    const seite = Object.assign(document.createElement('main'), { className: 'beendet' });
+    seite.append(Object.assign(document.createElement('h1'), { textContent: titel }));
+    for (const [text, klasse] of absaetze) {
+      seite.append(Object.assign(document.createElement('p'), { textContent: text, className: klasse || '' }));
+    }
+    document.body.replaceChildren(seite);
+    return seite;
+  }
+
+  async function systemAusschalten(aktion) {
+    const geraet = (stand.system && stand.system.geraet) || 'Rechner';
+    const neustart = aktion === 'neustarten';
+    const frage = neustart
+      ? `Alle Apps stoppen und den ${geraet} neu starten?\n\nFür etwa eine Minute sind die Startseite und alle Apps nicht erreichbar. `
+        + 'Danach startet die Zentrale von selbst wieder.'
+      : `Alle Apps stoppen und den ${geraet} herunterfahren?\n\nDanach sind die Startseite und alle Apps nicht mehr erreichbar. `
+        + (geraet === 'Pi' ? 'Wieder einschalten lässt sich der Pi nur am Gerät selbst: Strom trennen und wieder anschließen.'
+          : 'Wieder einschalten lässt sich der Rechner nur am Gerät selbst.');
+    if (!confirm(frage)) return;
+    try { await api(`/api/system/${aktion}`, {}); } catch (e) { toast(e.message); return; }
+    if (!neustart) {
+      hinweisSeite(`Der ${geraet} fährt herunter.`,
+        [geraet === 'Pi' ? 'Alle Apps sind gestoppt. Wenn die grüne Lampe am Pi nicht mehr blinkt, kann der Strom getrennt werden.'
+          : 'Alle Apps sind gestoppt. Du kannst dieses Fenster schließen.'],
+        [geraet === 'Pi' ? 'Zum Einschalten den Strom wieder anschließen. Die Zentrale startet dann von selbst.'
+          : 'Nach dem Einschalten startet die Zentrale von selbst, wenn sie als Dienst eingerichtet ist.', 'leise']);
+      return;
+    }
+    const seite = hinweisSeite(`Der ${geraet} startet neu.`,
+      ['Alle Apps sind gestoppt. Diese Seite lädt sich von selbst neu, sobald die Zentrale wieder da ist.'],
+      ['Das dauert meist ein bis zwei Minuten.', 'leise']);
+    // Erst warten, bis die Zentrale weg ist, dann, bis sie wieder antwortet
+    let wegGewesen = false;
+    const beginn = Date.now();
+    const pruefen = async () => {
+      try {
+        const antwort = await fetch('/api/startseite', { cache: 'no-store' });
+        if (antwort.ok && wegGewesen) { location.reload(); return; }
+      } catch (e) { wegGewesen = true; }
+      if (Date.now() - beginn > 5 * 60 * 1000) {
+        seite.append(Object.assign(document.createElement('p'), {
+          textContent: 'Die Zentrale meldet sich noch nicht. Später diese Seite neu laden.', className: 'leise' }));
+        return;
+      }
+      setTimeout(pruefen, 3000);
+    };
+    setTimeout(pruefen, 3000);
   }
 
   // ---------- Einstellungen ----------
@@ -470,6 +530,8 @@
   $('neu-knopf').addEventListener('click', () => oeffneEigene(null));
   $('alle-stoppen-knopf').addEventListener('click', alleStoppen);
   $('beenden-knopf').addEventListener('click', zentraleBeenden);
+  $('neustart-knopf').addEventListener('click', () => systemAusschalten('neustarten'));
+  $('herunterfahren-knopf').addEventListener('click', () => systemAusschalten('herunterfahren'));
   $('uebernommen-stoppen').addEventListener('click', alleStoppen);
   $('uebernommen-ok').addEventListener('click', async () => {
     try { await api('/api/uebernommen-ok', {}); } catch (e) { toast(e.message); }
