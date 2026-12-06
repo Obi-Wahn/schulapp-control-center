@@ -327,6 +327,7 @@
       + 'Zum Neustart die Startdatei wieder öffnen.')) return;
     try { await api('/api/beenden', {}); } catch (e) { toast(e.message); return; }
     clearInterval(takt);
+    clearInterval(zustandTakt);
     document.body.replaceChildren(Object.assign(document.createElement('main'), {
       className: 'beendet',
       innerHTML: '<h1>Die Zentrale ist beendet.</h1><p>Alle Apps sind gestoppt. Du kannst dieses Fenster schließen.</p>'
@@ -336,6 +337,7 @@
 
   function hinweisSeite(titel, ...absaetze) {
     clearInterval(takt);
+    clearInterval(zustandTakt);
     const seite = Object.assign(document.createElement('main'), { className: 'beendet' });
     seite.append(Object.assign(document.createElement('h1'), { textContent: titel }));
     for (const [text, klasse] of absaetze) {
@@ -594,6 +596,47 @@
     }
   });
 
+  // ---------- Zustand des Pi ----------
+
+  function dauer(sekunden) {
+    const tage = Math.floor(sekunden / 86400);
+    const stunden = Math.floor((sekunden % 86400) / 3600);
+    const minuten = Math.floor((sekunden % 3600) / 60);
+    if (tage) return `${tage} ${tage === 1 ? 'Tag' : 'Tagen'}${stunden ? `, ${stunden} Std.` : ''}`;
+    if (stunden) return `${stunden} Std.${minuten ? ` ${minuten} Min.` : ''}`;
+    return `${minuten} Min.`;
+  }
+
+  function gb(bytes) {
+    const wert = bytes / 1024 ** 3;
+    return `${wert < 10 ? wert.toFixed(1).replace('.', ',') : Math.round(wert)} GB`;
+  }
+
+  const STUFE_HINWEIS = { warn: ' (Achtung)', fehler: ' (Problem)' };
+
+  async function zustandLaden() {
+    let daten;
+    try { daten = await api('/api/zustand'); } catch (e) { return; }
+    const w = daten.werte || {};
+    const g = daten.geraet || 'Rechner';
+    const eintraege = [];
+    const eintrag = (symbol, beschriftung, wert, stufe, titel) => eintraege.push(el('span', {
+      klasse: `messwert ${stufe || ''}`, title: (titel || '') + (STUFE_HINWEIS[stufe] || ''),
+    }, el('span', { 'aria-hidden': 'true', text: symbol }), el('span', { klasse: 'leise', text: beschriftung }), el('strong', { text: wert })));
+    if (w.temperatur) eintrag('🌡', 'Temperatur', `${String(w.temperatur.wert).replace('.', ',')} °C`, w.temperatur.stufe,
+      w.temperatur.stufe ? `Ab 70 °C wird der ${g} langsamer. Für Luft sorgen oder ein Gehäuse mit Lüfter nehmen.` : 'CPU-Temperatur');
+    if (w.auslastung) eintrag('⚙', 'Auslastung', `${w.auslastung.wert} %`, w.auslastung.stufe, 'Wie viel der Prozessor gerade arbeitet');
+    if (w.speicher) eintrag('▦', 'Arbeitsspeicher frei', `${gb(w.speicher.frei)} von ${gb(w.speicher.gesamt)}`, w.speicher.stufe);
+    if (w.platte) eintrag('💾', g === 'Pi' ? 'SD-Karte frei' : 'Speicherplatz frei', `${gb(w.platte.frei)} von ${gb(w.platte.gesamt)}`, w.platte.stufe,
+      w.platte.stufe ? 'Wenig Platz frei. Alte Sicherungen oder Protokolle löschen.' : 'Freier Platz dort, wo die Zentrale liegt');
+    if (w.laufzeit) eintrag('⏱', `${g} läuft seit`, dauer(w.laufzeit.sekunden), '', `Die Zentrale läuft seit ${dauer(daten.zentrale_seit)}.`);
+    if (w.strom) eintrag('⚡', 'Strom', w.strom.stufe ? w.strom.text : 'in Ordnung', w.strom.stufe,
+      w.strom.stufe ? 'Das Netzteil liefert zu wenig Strom. Für den Pi 4 das offizielle Netzteil mit 5,1 V / 3 A nehmen.' : w.strom.text);
+    const leiste = $('zustand-leiste');
+    leiste.replaceChildren(...eintraege);
+    leiste.classList.toggle('versteckt', !eintraege.length);
+  }
+
   // ---------- Sicherung ----------
 
   function groesse(bytes) {
@@ -751,5 +794,7 @@
   }
 
   laden();
+  zustandLaden();
   const takt = setInterval(() => { if (!document.hidden) laden(); }, 3000);
+  const zustandTakt = setInterval(() => { if (!document.hidden) zustandLaden(); }, 10000);
 })();

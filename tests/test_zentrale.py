@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, prozesse, server, sicherung, system  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, prozesse, server, sicherung, system  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1078,6 +1078,75 @@ class SicherungTest(unittest.TestCase):
         self.assertEqual(ergebnis["teile"], ["NetzWerkstatt"])
         self.assertEqual(post("/api/sicherung/hochladen", b"kein zip", "application/zip")[0], 400)
         self.assertEqual([n for n in os.listdir(self.z.sicherungen_ordner) if n.startswith(".tmp-")], [])
+
+
+class MesswerteTest(unittest.TestCase):
+    """Zustand des Pi: Werte aus /sys und /proc, nachgebaut wie auf einem Pi 4."""
+
+    PI = {
+        "/sys/class/thermal/thermal_zone0/type": "cpu-thermal\n",
+        "/sys/class/thermal/thermal_zone0/temp": "72500\n",
+        "/proc/meminfo": "MemTotal:        7999876 kB\nMemFree:  100 kB\nMemAvailable:    6123456 kB\n",
+        "/proc/uptime": "273845.12 1000.0\n",
+        "/sys/devices/platform/soc/soc:firmware/get_throttled": "50000\n",
+    }
+
+    def wie_pi(self, dateien_=None):
+        inhalt = dict(self.PI, **(dateien_ or {}))
+        for patch in (mock.patch.object(messwerte.sys, "platform", "linux"),
+                      mock.patch.object(messwerte, "_lesen", lambda p: inhalt.get(p)),
+                      mock.patch.object(messwerte.glob, "glob", lambda m: ["/sys/class/thermal/thermal_zone0"])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_pi_werte(self):
+        self.wie_pi()
+        self.assertEqual(messwerte.temperatur(), 72.5)
+        self.assertEqual(messwerte.speicher(), (6123456 * 1024, 7999876 * 1024))
+        self.assertEqual(messwerte.laufzeit(), 273845)
+        werte = messwerte.messen(self.tmp_ordner())
+        self.assertEqual(werte["temperatur"]["stufe"], "warn")
+        self.assertEqual(werte["strom"]["stufe"], "warn")  # 0x50000: früher Unterspannung
+        self.assertIn("platte", werte)
+
+    def test_unterspannung_jetzt_und_alles_gut(self):
+        self.wie_pi({"/sys/devices/platform/soc/soc:firmware/get_throttled": "50005\n",
+                     "/sys/class/thermal/thermal_zone0/temp": "85000\n"})
+        werte = messwerte.messen(self.tmp_ordner())
+        self.assertEqual(werte["strom"]["stufe"], "fehler")
+        self.assertEqual(werte["temperatur"]["stufe"], "fehler")
+        self.wie_pi({"/sys/devices/platform/soc/soc:firmware/get_throttled": "0\n",
+                     "/sys/class/thermal/thermal_zone0/temp": "48000\n"})
+        werte = messwerte.messen(self.tmp_ordner())
+        self.assertEqual(werte["strom"]["stufe"], "")
+        self.assertEqual(werte["temperatur"]["stufe"], "")
+
+    def test_wenig_platz(self):
+        self.assertEqual(messwerte._stufe(200 * 1024 ** 2, messwerte.PLATTE_KNAPP, messwerte.PLATTE_VOLL, True), "fehler")
+        self.assertEqual(messwerte._stufe(800 * 1024 ** 2, messwerte.PLATTE_KNAPP, messwerte.PLATTE_VOLL, True), "warn")
+        self.assertEqual(messwerte._stufe(5 * 1024 ** 3, messwerte.PLATTE_KNAPP, messwerte.PLATTE_VOLL, True), "")
+
+    def test_auf_diesem_rechner(self):
+        # Was es gibt, hängt vom System ab; Speicherplatz gibt es überall
+        werte = messwerte.messen(self.tmp_ordner())
+        self.assertIn("platte", werte)
+        if "auslastung" in werte:
+            self.assertTrue(0 <= werte["auslastung"]["wert"] <= 100)
+        json.dumps(werte)
+
+    def test_schnittstelle(self):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp_ordner(), "z.json"), suchorte=[])
+        z._system = {"verfuegbar": False, "geraet": "Pi"}
+        daten = z.geraet_zustand()
+        self.assertEqual(daten["geraet"], "Pi")
+        self.assertIn("platte", daten["werte"])
+        self.assertIs(z.geraet_zustand(), daten)  # kurz zwischengespeichert
+
+    def tmp_ordner(self):
+        if not hasattr(self, "_tmp"):
+            self._tmp = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, self._tmp)
+        return self._tmp
 
 
 if __name__ == "__main__":

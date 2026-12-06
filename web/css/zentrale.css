@@ -346,3 +346,12 @@ dialog h3 { font-size: 1.05rem; margin: 1.3em 0 .4em; }
 .auswahl-liste .problem { color: var(--warn); }
 .auswahl-liste label.schalter.aus { opacity: .6; cursor: not-allowed; }
 input[type="file"] { width: 100%; padding: .5em; border: 1px dashed var(--linie); border-radius: 10px; background: var(--flaeche); }
+
+/* Zustand des Pi: schmale Zeile mit Messwerten */
+.zustand-leiste { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 20px; }
+.messwert { display: inline-flex; align-items: baseline; gap: .4em; padding: .3em .75em; border-radius: 999px;
+  background: var(--flaeche); border: 1px solid var(--linie); font-size: .92rem; }
+.messwert strong { font-weight: 600; }
+.messwert.warn { background: var(--warn-hell); border-color: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--warn); }
+.messwert.fehler { background: var(--fehler-hell); border-color: color-mix(in srgb, var(--fehler) 40%, transparent); color: var(--fehler); }
+.messwert.warn .leise, .messwert.fehler .leise { color: inherit; }
