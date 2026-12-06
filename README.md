@@ -123,7 +123,7 @@ Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rech
 
 ## Raspberry Pi
 
-Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 mit Raspberry Pi OS ab Bookworm (dort gibt es Python 3.11 für den Coding-Wettbewerb, Trixie bringt Python 3.13 und Node 20 mit). 2 GB Arbeitsspeicher reichen für alle Apps gleichzeitig. Der Pi braucht keinen Bildschirm: Bedient wird die Verwaltung vom Laptop der Lehrkraft aus.
+Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 mit Raspberry Pi OS ab Bookworm (dort gibt es Python 3.11 für den Coding-Wettbewerb, Trixie bringt Python 3.13 mit). 2 GB Arbeitsspeicher reichen für alle Apps gleichzeitig. Der Pi braucht keinen Bildschirm: Bedient wird die Verwaltung vom Laptop der Lehrkraft aus.
 
 1. **Holen,** per SSH auf dem Pi, am besten mit git (dann gehen Updates per `git pull`):
    ```bash
@@ -134,7 +134,7 @@ Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 m
    ```bash
    ./pi-einrichten.sh
    ```
-   Das Skript installiert Python, Node.js und git, fragt das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8070/verwaltung`.
+   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8070/verwaltung`.
 3. **Apps installieren:** in der Verwaltung bei jeder App **Von GitHub installieren**. Die NetzWerkstatt holt die Zentrale passend für den Pi (ARM); dafür braucht es eine NetzWerkstatt-Version, deren Linux-Paket `netzwerkstatt-arm64` enthält.
 4. **Feste Adresse:** Die Adresse des Pi im Router reservieren (oder mit `sudo nmtui` fest einstellen), sonst ändern sich Adresse und QR-Code.
 5. **Uhrzeit:** Der Pi 4 hat keine Uhr mit Batterie. Ohne Internet läuft er mit der Zeit weiter, zu der er zuletzt lief. Mit `timedatectl` prüfen, bei Bedarf `sudo timedatectl set-timezone Europe/Berlin` und `sudo date -s "2026-10-05 08:00"`. Wichtig vor allem für den Coding-Wettbewerb (Restzeit, Zeitstempel).
