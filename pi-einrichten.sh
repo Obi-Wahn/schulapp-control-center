@@ -6,7 +6,8 @@
 #   ./pi-einrichten.sh --entfernen  Autostart wieder abschalten
 #
 # Was passiert:
-#   1. Python, venv, Node.js und git per apt installieren (braucht einmal Internet)
+#   1. Python, venv, git per apt und Node.js 24 (LTS) von NodeSource installieren
+#      (braucht einmal Internet; klappt NodeSource nicht, das Node.js von Debian)
 #   2. Passwort der Verwaltung festlegen, falls noch keins da ist
 #   3. Verwaltung im Schulnetz erlauben (auf Wunsch)
 #   4. Dienst „schulapp-zentrale“ anlegen, der beim Hochfahren startet
@@ -16,6 +17,52 @@ ORDNER="$(pwd)"
 DIENST=schulapp-zentrale
 DIENST_DATEI="/etc/systemd/system/$DIENST.service"
 BENUTZER="$(id -un)"
+# Node.js-Hauptversion von NodeSource (aktuelle LTS). Debian 13 bringt nur Node 20 mit,
+# das vom Node-Projekt seit April 2026 nicht mehr gepflegt wird.
+NODE_VERSION=24
+NODE_SCHLUESSEL=/etc/apt/keyrings/nodesource.gpg
+NODE_QUELLE=/etc/apt/sources.list.d/nodesource.list
+NODE_PIN=/etc/apt/preferences.d/nodesource
+
+node_hauptversion() {
+    node -v 2>/dev/null | sed -n 's/^v\([0-9]*\).*/\1/p'
+}
+
+# NodeSource-Paketquelle einrichten und Node.js daraus installieren
+node_von_nodesource() {
+    sudo mkdir -p /etc/apt/keyrings
+    SCHLUESSEL_TEXT="$(curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key)" || return 1
+    printf '%s\n' "$SCHLUESSEL_TEXT" | sudo gpg --dearmor --yes -o "$NODE_SCHLUESSEL" || return 1
+    echo "deb [signed-by=$NODE_SCHLUESSEL] https://deb.nodesource.com/node_$NODE_VERSION.x nodistro main" \
+        | sudo tee "$NODE_QUELLE" >/dev/null
+    # NodeSource vor Debian, damit apt nicht das ältere nodejs von Debian nimmt
+    printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' \
+        | sudo tee "$NODE_PIN" >/dev/null
+    sudo apt-get update -q || return 1
+    sudo apt-get install -y nodejs || return 1
+    [ "$(node_hauptversion)" -ge "$NODE_VERSION" ] 2>/dev/null
+}
+
+node_installieren() {
+    if [ "$(node_hauptversion)" -ge "$NODE_VERSION" ] 2>/dev/null; then
+        echo "Node.js $(node -v) ist schon installiert."
+        return 0
+    fi
+    case "$(dpkg --print-architecture 2>/dev/null)" in
+        arm64|amd64)
+            if node_von_nodesource; then
+                echo "Node.js $(node -v) von NodeSource ist installiert."
+                return 0
+            fi
+            echo "NodeSource hat nicht geklappt, nehme das Node.js von Debian."
+            sudo rm -f "$NODE_QUELLE" "$NODE_PIN"
+            sudo apt-get update -q ;;
+        *)
+            echo "Für diesen Prozessor gibt es Node.js $NODE_VERSION nicht bei NodeSource, nehme das Node.js von Debian." ;;
+    esac
+    sudo apt-get install -y nodejs
+    echo "Node.js $(node -v) ist installiert. Die Zeitstrahl-Werkstatt läuft auch damit."
+}
 
 if [ "$BENUTZER" = "root" ]; then
     echo "Bitte nicht mit sudo aufrufen, sondern als normaler Benutzer: ./pi-einrichten.sh"
@@ -32,9 +79,10 @@ if [ "$1" = "--entfernen" ]; then
 fi
 
 echo
-echo "== 1/4  Programme installieren (python3, python3-venv, nodejs, git)"
+echo "== 1/4  Programme installieren (python3, python3-venv, git, Node.js $NODE_VERSION)"
 sudo apt-get update -q
-sudo apt-get install -y python3 python3-venv nodejs git
+sudo apt-get install -y python3 python3-venv git ca-certificates curl gnupg
+node_installieren
 
 echo
 echo "== 2/4  Passwort der Verwaltung"
