@@ -3,11 +3,17 @@
     python3 starten.py                 starten und die Verwaltung im Browser öffnen
     python3 starten.py --port 8071     anderer Port (Standard: 8070 bzw. zentrale-einstellungen.json)
     python3 starten.py --kein-browser  keinen Browser öffnen
+    python3 starten.py --passwort      Passwort der Verwaltung im Terminal festlegen (z. B. am
+                                       Raspberry Pi ohne Bildschirm) und beenden
+    python3 starten.py --verwaltung-im-netz
+                                       Verwaltung dauerhaft auch an anderen Geräten im Schulnetz
+                                       erlauben (wie der Schalter in der Verwaltung)
 
 Nur Standardbibliothek: Es muss nichts installiert werden außer Python 3.9 oder neuer.
 """
 
 import argparse
+import getpass
 import os
 import signal
 import sys
@@ -22,7 +28,34 @@ BASIS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASIS)
 
 from zentrale import server  # noqa: E402
+from zentrale.konto import MIN_LAENGE  # noqa: E402
 from zentrale.mitbeenden import Mitbeenden  # noqa: E402
+
+
+def passwort_festlegen(zentrale, eingabe=None):
+    """Fragt das Passwort der Verwaltung im Terminal ab. Gibt True zurück, wenn es gesetzt ist."""
+    eingabe = eingabe or getpass.getpass
+    print(f"\n  Neues Passwort für die Verwaltung (mindestens {MIN_LAENGE} Zeichen).")
+    print("  Beim Tippen erscheint nichts, das ist so gewollt.\n")
+    for _ in range(3):
+        try:
+            erstes = eingabe("  Passwort: ")
+            zweites = eingabe("  Noch einmal: ")
+        except (EOFError, KeyboardInterrupt):
+            print("\n  Abgebrochen, das Passwort bleibt unverändert.")
+            return False
+        if erstes != zweites:
+            print("  Die beiden Eingaben sind verschieden. Bitte noch einmal.\n")
+            continue
+        try:
+            zentrale.konto.passwort_setzen(erstes)
+        except ValueError as fehler:
+            print(f"  {fehler}\n")
+            continue
+        print("  Das Passwort ist gespeichert.\n")
+        return True
+    print("  Das Passwort bleibt unverändert.")
+    return False
 
 
 def main(argumente=None):
@@ -34,9 +67,19 @@ def main(argumente=None):
     parser = argparse.ArgumentParser(description="Schulapp-Zentrale")
     parser.add_argument("--port", type=int, help="Port der Zentrale")
     parser.add_argument("--kein-browser", action="store_true", help="keinen Browser öffnen")
+    parser.add_argument("--passwort", action="store_true",
+                        help="Passwort der Verwaltung im Terminal festlegen und beenden")
+    parser.add_argument("--verwaltung-im-netz", action="store_true",
+                        help="Verwaltung dauerhaft auch an anderen Geräten im Schulnetz erlauben")
     args = parser.parse_args(argumente)
 
     zentrale = server.Zentrale(BASIS)
+    if args.verwaltung_im_netz:
+        zentrale.konfig.zentrale_setzen(verwaltung_im_netz=True)
+        print("\n  Die Verwaltung ist jetzt auch an anderen Geräten im Schulnetz erreichbar.")
+        print("  Abschalten lässt sich das in der Verwaltung unter „Zentrale“.")
+    if args.passwort:
+        sys.exit(0 if passwort_festlegen(zentrale) else 1)
     port = zentrale.port = args.port or zentrale.port
     try:
         httpd = server.erstellen(zentrale, port)
@@ -49,7 +92,12 @@ def main(argumente=None):
     print()
     print("  Schulapp-Zentrale läuft.")
     print(f"  Für die Schülerinnen und Schüler:  http://{adresse}:{port}/")
-    print(f"  Verwaltung (nur an diesem PC):     http://localhost:{port}/verwaltung")
+    if zentrale.konfig.zentrale.get("verwaltung_im_netz", False):
+        print(f"  Verwaltung (auch im Schulnetz):    http://{adresse}:{port}/verwaltung")
+        if not zentrale.konto.eingerichtet:
+            print("  Noch kein Passwort festgelegt: erst  python3 starten.py --passwort  aufrufen.")
+    else:
+        print(f"  Verwaltung (nur an diesem PC):     http://localhost:{port}/verwaltung")
     print("  Dieses Fenster während des Unterrichts offen lassen. Beenden mit Strg+C.")
     print()
     # Zweite Sicherung: Apps enden auch, wenn die Zentrale abstürzt oder das Fenster zugeht

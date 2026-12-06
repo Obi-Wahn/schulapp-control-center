@@ -32,8 +32,9 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 4. [Für die Klasse](#für-die-klasse)
 5. [Die Verwaltung](#die-verwaltung)
 6. [Neue Apps ergänzen](#neue-apps-ergänzen)
-7. [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
-8. [Dateien](#dateien) und [Lizenz](#lizenz)
+7. [Raspberry Pi](#raspberry-pi)
+8. [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
+9. [Dateien](#dateien) und [Lizenz](#lizenz)
 
 ## Schnellstart
 
@@ -44,7 +45,7 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 
 ## Einrichten (einmalig)
 
-1. **Python installieren**, falls noch nicht vorhanden: [python.org/downloads](https://www.python.org/downloads/). Python braucht auch der Coding-Wettbewerb. Für die Zeitstrahl-Werkstatt zusätzlich [Node.js](https://nodejs.org) (Version „LTS“).
+1. **Python installieren**, falls noch nicht vorhanden: [python.org/downloads](https://www.python.org/downloads/). Python braucht auch der Coding-Wettbewerb. Für die Zeitstrahl-Werkstatt zusätzlich [Node.js](https://nodejs.org) (Version „LTS“). Unter Linux geht beides mit `sudo apt install python3 python3-venv nodejs`, auf dem Raspberry Pi erledigt das `pi-einrichten.sh` (siehe [Raspberry Pi](#raspberry-pi)).
 2. **Zentrale herunterladen:** auf GitHub **Code → Download ZIP**, entpacken, z. B. nach „Dokumente“.
 3. **Apps:** Liegen die Apps schon auf dem Rechner, am besten im selben Ordner wie die Zentrale (z. B. `Dokumente/zeitstrahl-werkstatt`, `Dokumente/schulapp-control-center`), findet die Zentrale sie von selbst. Fehlende Apps installiert sie per Knopfdruck von GitHub in ihren Unterordner `apps/`.
 
@@ -120,6 +121,37 @@ Dazu Name, Symbol (ein Emoji), eine kurze Beschreibung für die Kachel und auf W
 
 Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rechner bleibt dabei erhalten.
 
+## Raspberry Pi
+
+Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 mit Raspberry Pi OS ab Bookworm (dort gibt es Python 3.11 für den Coding-Wettbewerb, Trixie bringt Python 3.13 und Node 20 mit). 2 GB Arbeitsspeicher reichen für alle Apps gleichzeitig. Der Pi braucht keinen Bildschirm: Bedient wird die Verwaltung vom Laptop der Lehrkraft aus.
+
+1. **Holen,** per SSH auf dem Pi, am besten mit git (dann gehen Updates per `git pull`):
+   ```bash
+   git clone https://github.com/Obi-Wahn/schulapp-control-center.git
+   cd schulapp-control-center
+   ```
+2. **Einrichten:**
+   ```bash
+   ./pi-einrichten.sh
+   ```
+   Das Skript installiert Python, Node.js und git, fragt das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8070/verwaltung`.
+3. **Apps installieren:** in der Verwaltung bei jeder App **Von GitHub installieren**. Die NetzWerkstatt holt die Zentrale passend für den Pi (ARM); dafür braucht es eine NetzWerkstatt-Version, deren Linux-Paket `netzwerkstatt-arm64` enthält.
+4. **Feste Adresse:** Die Adresse des Pi im Router reservieren (oder mit `sudo nmtui` fest einstellen), sonst ändern sich Adresse und QR-Code.
+5. **Uhrzeit:** Der Pi 4 hat keine Uhr mit Batterie. Ohne Internet läuft er mit der Zeit weiter, zu der er zuletzt lief. Mit `timedatectl` prüfen, bei Bedarf `sudo timedatectl set-timezone Europe/Berlin` und `sudo date -s "2026-10-05 08:00"`. Wichtig vor allem für den Coding-Wettbewerb (Restzeit, Zeitstempel).
+
+Im Alltag:
+
+| Was | Befehl |
+| --- | --- |
+| Läuft die Zentrale? | `sudo systemctl status schulapp-zentrale` |
+| Neu starten (auch nach **⏻ Zentrale beenden** in der Verwaltung) | `sudo systemctl restart schulapp-zentrale` |
+| Ausgaben ansehen | `journalctl -u schulapp-zentrale -f` |
+| Passwort der Verwaltung ändern | `python3 starten.py --passwort` |
+| Autostart abschalten | `./pi-einrichten.sh --entfernen` |
+| Zentrale aktualisieren | `git pull`, dann neu starten |
+
+Ohne Dienst geht es auch von Hand: `./starten-linux.sh --kein-browser`. Dann endet die Zentrale aber mit dem SSH-Fenster. `python3 starten.py --passwort` und `--verwaltung-im-netz` funktionieren auf jedem Rechner ohne Bildschirm.
+
 ## Wenn etwas nicht klappt
 
 - **„Port … ist schon belegt“:** Läuft die App schon in einem eigenen Fenster? Dann dort beenden. Sonst unter „Einstellungen“ einen anderen Port eintragen. Die Verwaltung warnt, wenn zwei Apps denselben Port nutzen.
@@ -136,6 +168,7 @@ Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rech
 ```
 starten.py                     Startet die Zentrale
 starten-*.bat/.command/.sh     Startdateien zum Doppelklicken
+pi-einrichten.sh               Raspberry Pi: Programme installieren, Autostart als Dienst
 zentrale/katalog.py            Die eingebauten Apps: Start, Einstellungen, Update-Weg, geschützte Dateien
 zentrale/server.py             Webserver: Startseite, Verwaltung, Schnittstelle
 zentrale/prozesse.py           Apps starten, stoppen, wieder übernehmen
@@ -153,7 +186,7 @@ logs/                          Protokolle der Apps (nicht im Repository)
 apps/                          von der Zentrale installierte Apps (nicht im Repository)
 ```
 
-Die Zentrale braucht nur Python 3.9 oder neuer, keine weiteren Pakete. Sie läuft unter Windows, macOS und Linux; die Tests laufen auf GitHub auf allen drei Systemen. Der QR-Code stammt aus der NetzWerkstatt.
+Die Zentrale braucht nur Python 3.9 oder neuer, keine weiteren Pakete. Sie läuft unter Windows, macOS und Linux, auch auf dem Raspberry Pi; die Tests laufen auf GitHub auf allen drei Systemen. Der QR-Code stammt aus der NetzWerkstatt.
 
 ## Lizenz
 
