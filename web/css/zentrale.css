@@ -145,6 +145,7 @@ label.schalter input { width: auto; }
 .meldung.fehler { background: var(--fehler-hell); color: var(--fehler); }
 .meldung.gut { background: var(--gut-hell); color: var(--gut); }
 .meldung.warn { background: var(--warn-hell); color: var(--warn); }
+.meldung.info { background: var(--info-hell); color: var(--info); }
 
 /* ---------- Startseite für Schüler ---------- */
 

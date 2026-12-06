@@ -713,5 +713,178 @@ class MitbeendenTest(unittest.TestCase):
         self.assertEqual(waechter.stoppen(os.path.join(tmp, "fehlt.json")), [])
 
 
+class SelbstUpdateTest(unittest.TestCase):
+    """„Updates prüfen“ und „Zentrale aktualisieren“ für die Zentrale selbst."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        aktualisieren._cache.clear()
+        self.addCleanup(aktualisieren._cache.clear)
+
+    def git(self, ordner, *argumente):
+        ergebnis = subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                   "-c", "init.defaultBranch=main", *argumente],
+                                  cwd=ordner, capture_output=True, text=True, check=False)
+        self.assertEqual(ergebnis.returncode, 0, ergebnis.stderr)
+        return ergebnis.stdout.strip()
+
+    def schreiben(self, pfad, text):
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        with open(pfad, "w", encoding="utf-8") as datei:
+            datei.write(text)
+
+    def zentrale_in(self, basis):
+        z = server.Zentrale(basis, konfig_pfad=os.path.join(basis, "zentrale-einstellungen.json"), suchorte=[])
+        z.konto.passwort_setzen("geheim1")
+        self.neustarts = []
+        z.beenden_ausloesen = lambda: self.neustarts.append(True)
+        return z
+
+    def abwarten(self, z):
+        for _ in range(200):
+            auftrag = z.auftraege.get(server.SELBST_AUFTRAG)
+            if auftrag and not auftrag["laeuft"]:
+                return auftrag
+            time.sleep(0.05)
+        self.fail("Der Auftrag wurde nicht fertig.")
+
+    def neustart_abwarten(self):
+        for _ in range(60):
+            if self.neustarts:
+                return
+            time.sleep(0.1)
+
+    @unittest.skipUnless(shutil.which("git"), "git fehlt")
+    def test_mit_git_wie_auf_dem_pi(self):
+        quelle = os.path.join(self.tmp, "github")
+        os.makedirs(quelle)
+        self.git(quelle, "init")
+        self.schreiben(os.path.join(quelle, "starten.py"), "alt\n")
+        self.schreiben(os.path.join(quelle, ".gitignore"), "zentrale-einstellungen.json\nlogs/\napps/\n")
+        self.git(quelle, "add", ".")
+        self.git(quelle, "commit", "-m", "eins")
+        basis = os.path.join(self.tmp, "zentrale")
+        self.git(self.tmp, "clone", "-q", quelle, basis)
+        z = self.zentrale_in(basis)
+        self.schreiben(os.path.join(basis, "apps", "maus", "index.html"), "MEINE APP")
+        einstellungen_vorher = dateien.lesen(os.path.join(basis, "zentrale-einstellungen.json"))
+
+        # Nichts Neues: kein Neustart
+        z.zentrale_aktualisieren()
+        self.assertIn("schon auf dem neuesten Stand", self.abwarten(z)["text"])
+        self.assertTrue(z.selbst_version["aktuell"])
+        self.assertFalse(z.neustart_gewuenscht)
+
+        # Neue Version auf „GitHub“
+        self.schreiben(os.path.join(quelle, "starten.py"), "neu\n")
+        self.git(quelle, "commit", "-am", "zwei")
+        z.versionen_pruefen(app_ids=None)
+        for _ in range(100):
+            if z.selbst_version and z.selbst_version.get("aktuell") is False:
+                break
+            time.sleep(0.05)
+        self.assertEqual(z.selbst_version["neu"]["version"], "1 neue Änderung(en)")
+        daten = z.uebersicht("localhost")["selbst"]
+        self.assertTrue(daten["kann_aktualisieren"])
+        self.assertFalse(daten["version"]["aktuell"])
+
+        z.zentrale_aktualisieren()
+        auftrag = self.abwarten(z)
+        self.assertFalse(auftrag["fehler"], auftrag["text"])
+        self.assertIn("startet neu", auftrag["text"])
+        self.assertTrue(z.neustart_gewuenscht)
+        self.assertTrue(z.uebersicht("localhost")["selbst"]["neustart"])
+        self.neustart_abwarten()
+        self.assertEqual(self.neustarts, [True])
+        self.assertEqual(dateien.lesen(os.path.join(basis, "starten.py")), "neu\n")
+        self.assertEqual(dateien.lesen(os.path.join(basis, "apps", "maus", "index.html")), "MEINE APP")
+        self.assertEqual(dateien.lesen(os.path.join(basis, "zentrale-einstellungen.json")), einstellungen_vorher)
+
+    def test_als_zip_ohne_git(self):
+        basis = os.path.join(self.tmp, "zentrale")
+        self.schreiben(os.path.join(basis, "starten.py"), "alt")
+        self.schreiben(os.path.join(basis, "apps", "maus", "index.html"), "MEINE APP")
+        self.schreiben(os.path.join(basis, "logs", "maus.log"), "PROTOKOLL")
+        z = self.zentrale_in(basis)
+        einstellungen_vorher = dateien.lesen(os.path.join(basis, "zentrale-einstellungen.json"))
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w") as paket:
+            for name, inhalt in {"starten.py": "neu", "web/neu.js": "x", "zentrale-einstellungen.json": "{}",
+                                 "apps/maus/index.html": "LEER", "logs/maus.log": "", ".git/HEAD": "x"}.items():
+                paket.writestr(f"Obi-Wahn-schulapp-control-center-abc1234/{name}", inhalt)
+        sha = "abc1234" + "0" * 33
+        abrufe = []
+
+        def holen(url, roh=False, zeitlimit=30):
+            abrufe.append(url)
+            if url.endswith("/repos/Obi-Wahn/schulapp-control-center"):
+                return {"default_branch": "main"}
+            if url.endswith("/commits/main"):
+                return {"sha": sha, "commit": {"committer": {"date": "2026-12-06T10:00:00Z"}}}
+            if url.endswith(f"/zipball/{sha}"):
+                return puffer.getvalue()
+            raise aktualisieren._NichtGefunden()
+
+        with mock.patch.object(aktualisieren, "_holen", side_effect=holen):
+            z.zentrale_aktualisieren()
+            auftrag = self.abwarten(z)
+        self.assertFalse(auftrag["fehler"], auftrag["text"])
+        self.assertIn("abc1234 eingespielt (2 Dateien)", auftrag["text"])
+        self.neustart_abwarten()
+        self.assertEqual(self.neustarts, [True])
+        self.assertEqual(dateien.lesen(os.path.join(basis, "starten.py")), "neu")
+        self.assertEqual(dateien.lesen(os.path.join(basis, "web", "neu.js")), "x")
+        self.assertEqual(dateien.lesen(os.path.join(basis, "apps", "maus", "index.html")), "MEINE APP")
+        self.assertEqual(dateien.lesen(os.path.join(basis, "logs", "maus.log")), "PROTOKOLL")
+        self.assertEqual(dateien.lesen(os.path.join(basis, "zentrale-einstellungen.json")), einstellungen_vorher)
+        self.assertFalse(os.path.exists(os.path.join(basis, ".git")))
+        stand = json.loads(dateien.lesen(os.path.join(basis, aktualisieren.STAND_DATEI)))
+        self.assertEqual(stand["sha"], sha)
+
+        # Danach kennt die Zentrale ihren Stand: kein zweites Update, kein Neustart
+        z2 = self.zentrale_in(basis)
+        with mock.patch.object(aktualisieren, "_holen", side_effect=holen):
+            z2.zentrale_aktualisieren()
+            self.assertIn("schon auf dem neuesten Stand", self.abwarten(z2)["text"])
+        self.assertFalse(z2.neustart_gewuenscht)
+
+    def test_github_nicht_erreichbar(self):
+        basis = os.path.join(self.tmp, "zentrale")
+        os.makedirs(basis)
+        z = self.zentrale_in(basis)
+        with mock.patch.object(aktualisieren, "_holen", side_effect=aktualisieren.UpdateFehler("Keine Verbindung")):
+            z.zentrale_aktualisieren()
+            auftrag = self.abwarten(z)
+        self.assertTrue(auftrag["fehler"])
+        self.assertIn("Keine Verbindung", auftrag["text"])
+        self.assertFalse(z.neustart_gewuenscht)
+
+    def test_ohne_starten_py_kein_selbst_update(self):
+        z = server.Zentrale(self.tmp, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        with self.assertRaises(ValueError):
+            z.zentrale_aktualisieren()
+        self.assertFalse(z.uebersicht("localhost")["selbst"]["kann_aktualisieren"])
+        self.assertIn("gestartet", z.startseite("localhost"))
+
+    def test_neustart_mit_denselben_startoptionen(self):
+        import starten
+        self.assertEqual(starten.neustart_argumente([]), ["--kein-browser"])
+        self.assertEqual(starten.neustart_argumente(["--port", "8071", "--verwaltung-im-netz"]),
+                         ["--port", "8071", "--kein-browser"])
+        self.assertEqual(starten.neustart_argumente(["--kein-browser"]), ["--kein-browser"])
+
+    def test_unveraenderte_dateien_bleiben(self):
+        quelle, ziel = os.path.join(self.tmp, "q"), os.path.join(self.tmp, "z")
+        self.schreiben(os.path.join(quelle, "gleich.txt"), "x")
+        self.schreiben(os.path.join(quelle, "anders.txt"), "neu")
+        self.schreiben(os.path.join(ziel, "gleich.txt"), "x")
+        self.schreiben(os.path.join(ziel, "anders.txt"), "alt")
+        alt = os.path.getmtime(os.path.join(ziel, "gleich.txt")) - 100
+        os.utime(os.path.join(ziel, "gleich.txt"), (alt, alt))
+        self.assertEqual(aktualisieren.einspielen(quelle, ziel, []), 1)
+        self.assertEqual(os.path.getmtime(os.path.join(ziel, "gleich.txt")), alt)
+
+
 if __name__ == "__main__":
     unittest.main()
