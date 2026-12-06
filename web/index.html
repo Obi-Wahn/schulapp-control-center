@@ -14,8 +14,15 @@
     <h1 id="name">Schul-Apps</h1>
     <p id="untertitel" class="leise"></p>
   </div>
-  <button id="qr-knopf" type="button" title="QR-Code zum Öffnen auf dem Tablet">▦ QR-Code</button>
+  <button id="qr-knopf" type="button" aria-expanded="false" aria-controls="qr-flaeche" title="QR-Code zum Öffnen auf dem Tablet">▦ QR-Code</button>
 </header>
+<section id="qr-flaeche" class="qr-flaeche versteckt" aria-label="QR-Code und Adresse">
+  <div id="qr-bild" class="qr-bild"></div>
+  <div class="qr-text">
+    <div class="adresse" id="qr-adresse"></div>
+    <p class="leise">Mit der Kamera scannen oder die Adresse im Browser eintippen.</p>
+  </div>
+</section>
 <main>
   <div id="kacheln" class="kacheln" aria-live="polite"></div>
   <div id="leer" class="leer versteckt">
@@ -25,14 +32,6 @@
 </main>
 <footer class="fuss">Die Seite aktualisiert sich von selbst.</footer>
 
-<dialog id="qr-dialog">
-  <div class="inhalt qr-gross">
-    <div id="qr-bild"></div>
-    <div class="adresse" id="qr-adresse"></div>
-    <p class="leise">Mit der Kamera scannen oder die Adresse im Browser eintippen.</p>
-    <form method="dialog"><button class="haupt">Schließen</button></form>
-  </div>
-</dialog>
 
 <script src="/js/qr.js"></script>
 <script src="/js/schueler.js"></script>

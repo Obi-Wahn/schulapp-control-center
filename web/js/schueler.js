@@ -29,6 +29,7 @@
       if (text === letzter) return;
       letzter = text;
       adresse = daten.adresse || adresse;
+      if (!$('qr-flaeche').classList.contains('versteckt')) qrZeichnen();
       window.ZentraleThema.merken(daten.thema, daten.modus);
       $('name').textContent = daten.name;
       document.title = daten.name;
@@ -39,10 +40,22 @@
     } catch (e) { /* Server kurz weg: beim nächsten Mal wieder */ }
   }
 
-  $('qr-knopf').addEventListener('click', () => {
+  // QR-Fläche: klappt unter der Überschrift auf und schiebt die Kacheln nach unten.
+  let qrFuer = '';
+  function qrZeichnen() {
+    if (qrFuer === adresse) return;
+    qrFuer = adresse;
     $('qr-bild').innerHTML = NWQR.svg(adresse, 360);
     $('qr-adresse').textContent = adresse.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    $('qr-dialog').showModal();
+  }
+  function qrZeigen(offen) {
+    if (offen) qrZeichnen();
+    $('qr-flaeche').classList.toggle('versteckt', !offen);
+    $('qr-knopf').setAttribute('aria-expanded', String(offen));
+    $('qr-knopf').textContent = offen ? '▴ QR-Code ausblenden' : '▦ QR-Code';
+  }
+  $('qr-knopf').addEventListener('click', () => {
+    qrZeigen($('qr-flaeche').classList.contains('versteckt'));
   });
 
   laden();
