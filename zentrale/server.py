@@ -22,6 +22,14 @@ MODI = ("auto", "hell", "dunkel")
 KOPF = "X-Zentrale"  # eigener Kopf: Fremde Webseiten können ihn nicht ohne Rückfrage senden
 MAX_KOERPER = 64 * 1024
 
+# Die Zentrale selbst, für „Updates prüfen“ und „Zentrale aktualisieren“.
+# Geschützt: eigene Einstellungen, Protokolle und die installierten Apps.
+SELBST = {
+    "id": "zentrale", "name": "Schulapp-Zentrale", "repo": "Obi-Wahn/schulapp-control-center",
+    "update": "zweig", "geschuetzt": ["zentrale-einstellungen.json", "logs", "apps"],
+}
+SELBST_AUFTRAG = "_zentrale"  # Schlüssel in auftraege; keine App-ID beginnt mit „_“
+
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("application/wasm", ".wasm")
@@ -63,6 +71,9 @@ class Zentrale:
         self.sperre = threading.Lock()
         self.port = int(self.konfig.zentrale.get("port", 8070))
         self.beenden_ausloesen = None  # setzt starten.py: hält den Webserver an
+        self.neustart_gewuenscht = False  # liest starten.py nach dem Anhalten: neu starten?
+        self.gestartet = f"{time.time():.3f}"  # ändert sich bei jedem Start, die Verwaltung merkt so den Neustart
+        self.selbst_version = None
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
 
@@ -133,7 +144,7 @@ class Zentrale:
                          "bereit": zustand != "startet", "extern": app["art"] == "link"})
         z = self.konfig.zentrale
         return {"name": z["name"], "untertitel": z.get("untertitel", ""), "apps": apps,
-                "adresse": self.eigene_adresse(), "thema": z.get("thema", "wald"),
+                "adresse": self.eigene_adresse(), "gestartet": self.gestartet, "thema": z.get("thema", "wald"),
                 "modus": z.get("modus", "auto")}
 
     # ---------- Lehrkraft ----------
@@ -176,6 +187,9 @@ class Zentrale:
             "mitbeenden": bool(self.prozesse.mitbeenden and self.prozesse.mitbeenden.aktiv),
             "laufend": sum(1 for a in list(self.prozesse.laufend) if self.prozesse.laeuft(a)),
             "system": self.system_info(),
+            "selbst": {"version": self.selbst_version, "auftrag": self.auftraege.get(SELBST_AUFTRAG),
+                       "kann_aktualisieren": bool(self.beenden_ausloesen),
+                       "neustart": self.neustart_gewuenscht, "gestartet": self.gestartet},
             "zentrale": {"name": z["name"], "untertitel": z.get("untertitel", ""), "port": self.port,
                          "verwaltung_im_netz": z.get("verwaltung_im_netz", False),
                          "thema": z.get("thema", "wald"), "modus": z.get("modus", "auto"),
@@ -267,6 +281,9 @@ class Zentrale:
             apps = [a for a in apps if a["id"] in app_ids]
 
         def pruefen():
+            if not app_ids:
+                self.selbst_version = dict(aktualisieren.vergleich(SELBST, self.basis, frisch),
+                                           geprueft=time.time())
             for app in apps:
                 ordner = self.ordner(app)
                 if ordner and einstellungen.ist_app_ordner(app, ordner):
@@ -282,6 +299,39 @@ class Zentrale:
                                                      "geprueft": time.time()}
 
         threading.Thread(target=pruefen, daemon=True).start()
+
+    def zentrale_aktualisieren(self):
+        """„Zentrale aktualisieren“: neuesten Stand holen, dann alle Apps stoppen und neu starten.
+
+        Den Neustart selbst erledigt starten.py, nachdem der Webserver angehalten ist.
+        """
+        if not self.beenden_ausloesen:
+            raise ValueError("Die Zentrale kann sich hier nicht selbst neu starten.")
+
+        def arbeit(melden):
+            melden("Frage GitHub nach dem neuesten Stand der Zentrale …")
+            vorher = aktualisieren.vergleich(SELBST, self.basis, frisch=True)
+            if vorher.get("fehler"):
+                raise aktualisieren.UpdateFehler(vorher["fehler"])
+            if vorher.get("aktuell"):
+                self.selbst_version = dict(vorher, geprueft=time.time())
+                return "Die Zentrale ist schon auf dem neuesten Stand."
+            git = aktualisieren.mit_git(self.basis)
+            stand_vorher = aktualisieren._git(self.basis, "rev-parse", "HEAD").stdout.strip() if git else None
+            text = aktualisieren.aktualisieren(SELBST, self.basis, melden)
+            if git and aktualisieren._git(self.basis, "rev-parse", "HEAD").stdout.strip() == stand_vorher:
+                self.selbst_version = dict(aktualisieren.vergleich(SELBST, self.basis), geprueft=time.time())
+                return "Die Zentrale ist schon auf dem neuesten Stand."
+            if git:
+                text = f"{(vorher.get('neu') or {}).get('version') or 'Neue Fassung'} mit git geholt."
+            melden("Stoppe alle Apps und starte die Zentrale neu …")
+            print(f"\n  Die Zentrale wurde über die Verwaltung aktualisiert: {text} Sie startet neu.", flush=True)
+            self.neustart_gewuenscht = True
+            # Kurz warten, damit die Verwaltung den Neustart noch mitbekommt
+            threading.Timer(1.5, self.beenden_ausloesen).start()
+            return f"{text} Die Zentrale startet neu …"
+
+        self.auftrag(SELBST_AUFTRAG, "Zentrale aktualisieren", arbeit)
 
     def einstellungen_lesen(self, app_id):
         app = self.app(app_id)
@@ -628,6 +678,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             m = re.match(r"^/api/system/(herunterfahren|neustarten)$", pfad)
             if m:
                 return self.senden(200, {"gestoppt": z.system_ausschalten(m.group(1))})
+            if pfad == "/api/zentrale-aktualisieren":
+                z.zentrale_aktualisieren()
+                return self.senden(200, {"ok": True})
             if pfad == "/api/versionen":
                 z.versionen_pruefen()
                 return self.senden(200, {"ok": True})

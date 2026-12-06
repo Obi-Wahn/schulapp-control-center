@@ -16,6 +16,7 @@ import argparse
 import getpass
 import os
 import signal
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -58,6 +59,38 @@ def passwort_festlegen(zentrale, eingabe=None):
     return False
 
 
+def neustart_argumente(argumente):
+    """Startoptionen für den Neustart nach einem Update: dieselben, nur ohne Browser.
+
+    --passwort und --verwaltung-im-netz haben schon gewirkt und fallen weg.
+    """
+    neu = [a for a in argumente if a not in ("--passwort", "--verwaltung-im-netz")]
+    if "--kein-browser" not in neu:
+        neu.append("--kein-browser")
+    return neu
+
+
+def neu_starten(argumente):
+    """Startet die (neue) Zentrale nach einem Selbst-Update.
+
+    Mac, Linux, Raspberry Pi: Der Prozess ersetzt sich durch die neue Fassung. Er
+    behält seine Nummer, das Terminal und auch den systemd-Dienst.
+    Windows: Die neue Zentrale läuft als Kind im selben Konsolenfenster, diese
+    wartet nur noch auf sie. So bleibt das Fenster offen und Strg+C geht weiter.
+    """
+    befehl = [sys.executable, os.path.join(BASIS, "starten.py"), *neustart_argumente(argumente)]
+    print("  Starte die neue Fassung der Zentrale …\n", flush=True)
+    if os.name == "nt":
+        kind = subprocess.Popen(befehl)
+        while True:
+            try:
+                sys.exit(kind.wait())
+            except KeyboardInterrupt:
+                continue  # Strg+C trifft auch das Kind, das beendet sich selbst
+    sys.stderr.flush()
+    os.execv(sys.executable, befehl)
+
+
 def main(argumente=None):
     # Windows-Konsolen können nicht jedes Zeichen (✓, Umlaute in alten Codepages):
     # lieber ein Ersatzzeichen als ein Absturz.
@@ -71,6 +104,8 @@ def main(argumente=None):
                         help="Passwort der Verwaltung im Terminal festlegen und beenden")
     parser.add_argument("--verwaltung-im-netz", action="store_true",
                         help="Verwaltung dauerhaft auch an anderen Geräten im Schulnetz erlauben")
+    if argumente is None:
+        argumente = sys.argv[1:]
     args = parser.parse_args(argumente)
 
     zentrale = server.Zentrale(BASIS)
@@ -117,14 +152,19 @@ def main(argumente=None):
         threading.Timer(0.8, webbrowser.open, [f"http://localhost:{port}/verwaltung"]).start()
     try:
         httpd.serve_forever()
-        print("\n  Die Zentrale wurde über die Verwaltung beendet.")
+        if not zentrale.neustart_gewuenscht:
+            print("\n  Die Zentrale wurde über die Verwaltung beendet.")
     except KeyboardInterrupt:
+        zentrale.neustart_gewuenscht = False  # Strg+C gilt, auch mitten im Update
         print("\n  Beende die Zentrale und alle von ihr gestarteten Apps …")
     finally:
         zentrale.prozesse.alle_stoppen()
         mitbeenden.beenden()
         httpd.server_close()
-        print("  Alle Apps sind gestoppt. Dieses Fenster kann geschlossen werden.\n")
+        if not zentrale.neustart_gewuenscht:
+            print("  Alle Apps sind gestoppt. Dieses Fenster kann geschlossen werden.\n")
+    if zentrale.neustart_gewuenscht:
+        neu_starten(argumente)
 
 
 if __name__ == "__main__":

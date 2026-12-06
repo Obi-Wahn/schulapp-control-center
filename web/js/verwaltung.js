@@ -6,6 +6,7 @@
   let letzterText = '';
   let protokollApp = null;
   let einstellungenApp = null;
+  let selbstZeigen = false; // nach „Updates prüfen“ auch „aktuell“ und Fehler der Zentrale zeigen
 
   // ---------- Hilfen ----------
 
@@ -196,11 +197,78 @@
       $(id).textContent = text;
       $(id).title = titel;
     }
+    selbstZeichnen();
     const liste = $('apps');
     const offen = document.activeElement && liste.contains(document.activeElement)
       ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
     liste.replaceChildren(...stand.apps.map((app, i) => appKarte(app, i, stand.apps.length)));
     if (offen) liste.querySelector(`article[aria-label="${CSS.escape(offen)}"] button:not([disabled])`)?.focus();
+  }
+
+  // Band über den Apps: neue Version der Zentrale selbst
+  function selbstZeichnen() {
+    const selbst = stand.selbst || {};
+    if (selbst.neustart) { aufNeustartWarten(selbst.gestartet); return; }
+    const v = selbst.version || {};
+    const a = selbst.auftrag;
+    const kurzHer = a && !a.laeuft && Date.now() / 1000 - a.zeit < 120;
+    let text = '', klasse = '', knopf = false;
+    if (a && (a.laeuft || kurzHer)) {
+      text = `Zentrale aktualisieren: ${a.text}`;
+      klasse = a.laeuft ? 'info' : a.fehler ? 'fehler' : 'gut';
+    } else if (v.neu && v.aktuell === false) {
+      const installiert = v.installiert && v.installiert.version !== 'unbekannt' ? ` Installiert: ${v.installiert.version}.` : '';
+      text = `Für die Schulapp-Zentrale gibt es eine neue Version: ${v.neu.version}${v.neu.datum ? ` vom ${datum(v.neu.datum)}` : ''}.${installiert}`;
+      klasse = 'warn';
+      knopf = true;
+    } else if (v.neu && v.aktuell == null) {
+      text = `Neuester Stand der Schulapp-Zentrale: ${v.neu.version}${v.neu.datum ? ` vom ${datum(v.neu.datum)}` : ''}. `
+        + 'Welcher Stand hier installiert ist, weiß die Zentrale erst nach dem ersten Aktualisieren.';
+      klasse = 'info';
+      knopf = true;
+    } else if (selbstZeigen && v.fehler) {
+      text = `Updates der Schulapp-Zentrale: ${v.fehler}`;
+      klasse = 'warn';
+    } else if (selbstZeigen && v.aktuell) {
+      text = `Die Schulapp-Zentrale ist auf dem neuesten Stand${v.installiert ? ` (${v.installiert.version})` : ''}.`;
+      klasse = 'gut';
+    }
+    $('selbst-band').className = `meldung band ${klasse}${text ? '' : ' versteckt'}`;
+    $('selbst-text').textContent = text;
+    $('selbst-knopf').classList.toggle('versteckt', !knopf || !selbst.kann_aktualisieren);
+  }
+
+  async function zentraleAktualisieren() {
+    const n = stand ? stand.laufend : 0;
+    if (!confirm('Die Zentrale jetzt aktualisieren?\n\nDanach startet sie neu. '
+      + (n ? `Dabei werden die ${n === 1 ? 'laufende App' : `${n} laufenden Apps`} gestoppt. `
+        + 'Apps mit „Mitstarten“ laufen danach von selbst wieder, andere bitte neu starten. ' : '')
+      + 'Eigene Einstellungen, Passwort und installierte Apps bleiben erhalten.')) return;
+    const alterStart = stand.selbst && stand.selbst.gestartet;
+    try { await api('/api/zentrale-aktualisieren', {}); } catch (e) { toast(e.message); laden(); return; }
+    // Öfter nachsehen als sonst, damit der kurze Neustart nicht verpasst wird
+    const beobachten = async () => {
+      let daten;
+      try { daten = await api('/api/verwaltung'); } catch (e) {
+        if (e instanceof TypeError) aufNeustartWarten(alterStart); // Zentrale schon weg
+        return;
+      }
+      stand = daten;
+      letzterText = JSON.stringify(daten);
+      zeichnen();
+      if (!neustartWartet && daten.selbst && daten.selbst.auftrag && daten.selbst.auftrag.laeuft) setTimeout(beobachten, 700);
+    };
+    beobachten();
+  }
+
+  let neustartWartet = false;
+  function aufNeustartWarten(alterStart) {
+    if (neustartWartet) return;
+    neustartWartet = true;
+    const seite = hinweisSeite('Die Zentrale startet neu.',
+      ['Die neue Version ist eingespielt. Diese Seite lädt sich von selbst neu, sobald die Zentrale wieder da ist.'],
+      ['Das dauert meist nur ein paar Sekunden. Danach bitte neu anmelden.', 'leise']);
+    neustartAbwarten(seite, alterStart, 1500);
   }
 
   async function laden() {
@@ -299,22 +367,31 @@
     const seite = hinweisSeite(`Der ${geraet} startet neu.`,
       ['Alle Apps sind gestoppt. Diese Seite lädt sich von selbst neu, sobald die Zentrale wieder da ist.'],
       ['Das dauert meist ein bis zwei Minuten.', 'leise']);
-    // Erst warten, bis die Zentrale weg ist, dann, bis sie wieder antwortet
+    neustartAbwarten(seite, stand.selbst && stand.selbst.gestartet, 3000);
+  }
+
+  // Neu laden, sobald die Zentrale neu gestartet ist: Sie war kurz weg
+  // oder meldet einen anderen Startzeitpunkt als vorher.
+  function neustartAbwarten(seite, alterStart, takt) {
     let wegGewesen = false;
     const beginn = Date.now();
     const pruefen = async () => {
       try {
         const antwort = await fetch('/api/startseite', { cache: 'no-store' });
-        if (antwort.ok && wegGewesen) { location.reload(); return; }
+        const daten = antwort.ok ? await antwort.json() : null;
+        if (daten && (wegGewesen || (alterStart && daten.gestartet && daten.gestartet !== alterStart))) {
+          location.reload();
+          return;
+        }
       } catch (e) { wegGewesen = true; }
       if (Date.now() - beginn > 5 * 60 * 1000) {
         seite.append(Object.assign(document.createElement('p'), {
           textContent: 'Die Zentrale meldet sich noch nicht. Später diese Seite neu laden.', className: 'leise' }));
         return;
       }
-      setTimeout(pruefen, 3000);
+      setTimeout(pruefen, takt);
     };
-    setTimeout(pruefen, 3000);
+    setTimeout(pruefen, takt);
   }
 
   // ---------- Einstellungen ----------
@@ -537,7 +614,9 @@
     try { await api('/api/uebernommen-ok', {}); } catch (e) { toast(e.message); }
     laden();
   });
+  $('selbst-knopf').addEventListener('click', zentraleAktualisieren);
   $('updates-knopf').addEventListener('click', async () => {
+    selbstZeigen = true;
     try { await api('/api/versionen', {}); toast('Frage GitHub nach neuen Versionen …'); } catch (e) { toast(e.message); }
     setTimeout(laden, 2500);
   });

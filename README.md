@@ -93,6 +93,7 @@ Je App gibt es:
 - **Aktualisieren:** holt den neuesten Stand. Läuft die App, stoppt die Zentrale sie dafür und startet sie danach wieder.
   - Mit git geholte Apps: `git pull --ff-only`.
   - Als ZIP geholte Apps: Die Zentrale lädt den neuesten Stand (Hauptzweig, beim Coding-Wettbewerb das neueste Release, bei der NetzWerkstatt das Release-Paket für dieses System) und kopiert die Dateien in den Ordner. Daten und Einstellungsdateien der App werden dabei nie überschrieben, und es wird nichts gelöscht.
+- **Die Zentrale selbst aktualisieren:** **Updates prüfen** schaut auch nach einer neuen Version der Zentrale. Gibt es eine, erscheint über den Apps ein Hinweis mit dem Knopf **Zentrale aktualisieren**. Die Zentrale holt dann den neuesten Stand (mit git per `git pull --ff-only`, sonst als ZIP vom Hauptzweig auf GitHub), stoppt alle Apps und startet sich mit denselben Startoptionen neu. Apps mit „Mitstarten“ laufen danach von selbst wieder. Die Verwaltung lädt sich neu, sobald die Zentrale wieder da ist; danach einmal neu anmelden. `zentrale-einstellungen.json` (Passwort, Thema, eigene Apps), `logs/` und `apps/` bleiben dabei unangetastet. Gab es nichts Neues, startet sie nicht neu.
 - **Einstellungen:** Port, Name, Passwörter usw. Die Zentrale schreibt sie in die Datei, die die App selbst liest (`einstellungen.ini`, `.env`, `einstellungen.txt`). Bei der NetzWerkstatt gibt sie Port und Raumcode beim Start mit, ein neues Lehrer-Passwort über eine Umgebungsvariable, damit es nicht in der Prozessliste des Rechners steht.
 - **🔑 Admin-Bereich:** öffnet die Lehrkraft-Seite der App in einem neuen Tab: `/admin` beim Coding-Wettbewerb (mit Admin-Passwort), `/lehrer` bei der NetzWerkstatt (mit dem Lehrer-Passwort) und `/lehrkraft` bei der Zeitstrahl-Werkstatt (an diesem PC ohne Passwort), bei den Scratch-Anleitungen die Seite zum Markieren. Bei selbst ergänzten Apps lässt sich die Admin-Seite eintragen.
 - **🔑 Lehrer-Passwort** (NetzWerkstatt): zeigt das Lehrer-Passwort erst auf Klick, z. B. zum Anmelden an einem anderen Gerät.
@@ -149,7 +150,7 @@ Im Alltag:
 | Ausgaben ansehen | `journalctl -u schulapp-zentrale -f` |
 | Passwort der Verwaltung ändern | `python3 starten.py --passwort` |
 | Autostart abschalten | `./pi-einrichten.sh --entfernen` |
-| Zentrale aktualisieren | `git pull`, dann neu starten |
+| Zentrale aktualisieren | in der Verwaltung **Updates prüfen**, dann **Zentrale aktualisieren** (oder `git pull` und `sudo systemctl restart schulapp-zentrale`) |
 
 **Neustart und Herunterfahren aus der Verwaltung:** Beide Knöpfe fragen vorher nach, stoppen dann alle Apps sauber und geben erst danach den Befehl. Nach einem Neustart lädt sich die Verwaltung von selbst neu, sobald die Zentrale wieder läuft. Ausgeschaltet lässt sich der Pi nur am Gerät wieder einschalten (Strom trennen und wieder anschließen). Damit das geht, legt `pi-einrichten.sh` die Datei `/etc/sudoers.d/schulapp-zentrale` an. Sie erlaubt dem Benutzer der Zentrale genau `systemctl poweroff` und `systemctl reboot` ohne Passwort, sonst nichts; `./pi-einrichten.sh --entfernen` löscht sie wieder. Die Knöpfe erscheinen nur, wenn das eingerichtet ist, unter Windows und macOS also nie.
 

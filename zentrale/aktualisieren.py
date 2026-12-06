@@ -9,10 +9,12 @@ Zwei Wege, je nachdem, wie die App auf den Rechner kam:
     * Daten- und Einstellungsdateien der App (siehe „geschuetzt“ im Katalog)
       werden nie überschrieben.
     * Es werden keine Dateien gelöscht, nur neue Fassungen hineinkopiert.
+      Unveränderte Dateien bleiben, wie sie sind.
   Welcher Stand installiert ist, merkt sich die Zentrale in .zentrale-stand.json
   im Ordner der App.
 """
 
+import filecmp
 import io
 import json
 import os
@@ -277,7 +279,11 @@ def entpacken(daten, ziel):
 
 
 def einspielen(quelle, ziel, geschuetzt):
-    """Kopiert alle Dateien von quelle nach ziel, außer geschützten. Zählt sie."""
+    """Kopiert alle Dateien von quelle nach ziel, außer geschützten. Zählt die geänderten.
+
+    Gleiche Dateien werden nicht neu geschrieben. Das schont z. B. die Startdatei
+    unter Windows, die während des Updates noch geöffnet ist.
+    """
     geschuetzt = {g.strip("/").lower() for g in geschuetzt} | {n.lower() for n in NIE_KOPIEREN}
     anzahl = 0
     for ordner, unterordner, dateinamen in os.walk(quelle):
@@ -291,7 +297,10 @@ def einspielen(quelle, ziel, geschuetzt):
             if not teile and name.lower() in geschuetzt:
                 continue
             ziel_pfad = os.path.join(ziel, *teile, name)
-            shutil.copy2(os.path.join(ordner, name), ziel_pfad)
+            quell_pfad = os.path.join(ordner, name)
+            if os.path.isfile(ziel_pfad) and filecmp.cmp(quell_pfad, ziel_pfad, shallow=False):
+                continue
+            shutil.copy2(quell_pfad, ziel_pfad)
             anzahl += 1
     return anzahl
 

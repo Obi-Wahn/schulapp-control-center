@@ -227,3 +227,6 @@ zentrale-einstellungen.json
 logs/
 apps/
 .tmp-*
+
+# Stand der Zentrale nach einem Update per ZIP
+.zentrale-stand.json
