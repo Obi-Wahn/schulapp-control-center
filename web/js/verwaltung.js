@@ -594,6 +594,125 @@
     }
   });
 
+  // ---------- Sicherung ----------
+
+  function groesse(bytes) {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} MB`;
+    return `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} GB`;
+  }
+
+  function sicherungMeldung(text, art) {
+    const m = $('sicherung-meldung');
+    m.textContent = text || '';
+    m.className = `meldung ${art || ''}${text ? '' : ' versteckt'}`;
+  }
+
+  function auswahlZeile(teil, name, zusatz, extra) {
+    return el('label', { klasse: 'schalter' + (extra && extra.aus ? ' aus' : '') + (extra && extra.unter ? ' unter' : '') },
+      el('input', { type: 'checkbox', 'data-teil': teil, checked: !(extra && extra.aus), disabled: extra && extra.aus }),
+      el('span', { klasse: 'text' }, el('span', { text: name }),
+        zusatz ? el('span', { klasse: 'klein' + (extra && extra.problem ? ' problem' : ''), text: zusatz }) : null));
+  }
+
+  async function oeffneSicherung() {
+    sicherungMeldung('');
+    $('sicherung-datei').value = '';
+    $('wiederherstellen-bereich').classList.add('versteckt');
+    $('sicherung-teile').textContent = '…';
+    $('sicherung-dialog').showModal();
+    let daten;
+    try { daten = await api('/api/sicherung/teile'); } catch (e) { sicherungMeldung(e.message, 'fehler'); return; }
+    const liste = $('sicherung-teile');
+    liste.replaceChildren();
+    for (const teil of daten.teile) {
+      liste.append(auswahlZeile(teil.id, `${teil.symbol} ${teil.name}`, `${teil.beschreibung} · ${groesse(teil.groesse)}`));
+      if (teil.gross) {
+        const zeile = auswahlZeile(teil.id, teil.gross.titel, groesse(teil.gross.groesse), { unter: true });
+        const haken = zeile.querySelector('input');
+        haken.removeAttribute('data-teil');
+        haken.dataset.gross = teil.id;
+        haken.checked = false;
+        liste.append(zeile);
+      }
+    }
+  }
+  // Ohne die App auch nicht ihren großen Ordner
+  $('sicherung-teile').addEventListener('change', (e) => {
+    const teil = e.target.dataset.teil;
+    const gross = teil && $('sicherung-teile').querySelector(`[data-gross="${CSS.escape(teil)}"]`);
+    if (gross) { gross.disabled = !e.target.checked; if (!e.target.checked) gross.checked = false; }
+  });
+
+  $('sicherung-laden').addEventListener('click', () => {
+    const liste = $('sicherung-teile');
+    const teile = [...liste.querySelectorAll('[data-teil]:checked')].map((h) => h.dataset.teil);
+    const gross = [...liste.querySelectorAll('[data-gross]:checked')].map((h) => h.dataset.gross);
+    if (!teile.length) { sicherungMeldung('Bitte mindestens einen Teil anhaken.', 'warn'); return; }
+    const url = `/api/sicherung/herunterladen?teile=${encodeURIComponent(teile.join(','))}`
+      + (gross.length ? `&gross=${encodeURIComponent(gross.join(','))}` : '');
+    // Über einen Link, damit der Browser die Datei selbst speichert (auch große Sicherungen)
+    const link = el('a', { href: url, download: '' });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    sicherungMeldung(gross.length ? 'Die Sicherung wird erstellt. Mit PDFs kann das etwas dauern …'
+      : 'Die Sicherung wird erstellt und gleich heruntergeladen.', 'info');
+  });
+
+  let hochgeladen = null;
+  $('sicherung-datei').addEventListener('change', async () => {
+    const datei = $('sicherung-datei').files[0];
+    $('wiederherstellen-bereich').classList.add('versteckt');
+    if (!datei) return;
+    sicherungMeldung(`Lade „${datei.name}“ hoch …`, 'info');
+    try {
+      const antwort = await fetch('/api/sicherung/hochladen', {
+        method: 'POST', headers: { 'Content-Type': 'application/zip', 'X-Zentrale': '1' }, body: datei,
+      });
+      const inhalt = await antwort.json().catch(() => ({}));
+      if (!antwort.ok) throw new Error(inhalt.fehler || 'Das Hochladen hat nicht geklappt.');
+      hochgeladen = inhalt;
+    } catch (e) { sicherungMeldung(e.message, 'fehler'); return; }
+    sicherungMeldung('');
+    const erstellt = hochgeladen.erstellt ? new Date(hochgeladen.erstellt) : null;
+    $('wiederherstellen-info').textContent = 'Sicherung'
+      + (erstellt ? ` vom ${erstellt.toLocaleDateString('de-DE')} um ${erstellt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : '')
+      + (hochgeladen.rechner ? ` von „${hochgeladen.rechner}“` : '') + ` · ${groesse(hochgeladen.groesse)}`;
+    const liste = $('wiederherstellen-teile');
+    liste.replaceChildren(...hochgeladen.teile.map((t) => {
+      const teile = [];
+      if (t.problem) teile.push(t.problem);
+      else {
+        teile.push(t.id === 'zentrale' ? 'Einstellungen der Zentrale' : `${t.dateien} Datei${t.dateien === 1 ? '' : 'en'}${t.gross ? ' (mit PDFs)' : ''}`);
+        if (t.laeuft) teile.push('läuft gerade, wird kurz gestoppt');
+      }
+      return auswahlZeile(t.id, `${t.symbol} ${t.name}`, teile.join(' · '), { aus: Boolean(t.problem), problem: Boolean(t.problem) });
+    }));
+    $('wiederherstellen-bereich').classList.remove('versteckt');
+  });
+
+  $('wiederherstellen-knopf').addEventListener('click', async () => {
+    const knopf = $('wiederherstellen-knopf');
+    const haken = [...$('wiederherstellen-teile').querySelectorAll('[data-teil]:checked')];
+    if (!haken.length) { sicherungMeldung('Bitte mindestens einen Teil anhaken.', 'warn'); return; }
+    const namen = haken.map((h) => hochgeladen.teile.find((t) => t.id === h.dataset.teil).name);
+    if (!confirm(`Wirklich wiederherstellen?\n\n${namen.map((n) => `• ${n}`).join('\n')}\n\n`
+      + 'Der jetzige Stand dieser Teile wird ersetzt. Eine Sicherung davon legt die Zentrale vorher automatisch an.')) return;
+    knopf.disabled = true;
+    sicherungMeldung('Stelle wieder her …', 'info');
+    try {
+      const ergebnis = await api('/api/sicherung/wiederherstellen', { kennung: hochgeladen.kennung, teile: haken.map((h) => h.dataset.teil) });
+      sicherungMeldung(`Wiederhergestellt: ${ergebnis.teile.join(', ')}.`
+        + (ergebnis.vorher ? ` Der vorherige Stand liegt im Ordner „sicherungen“ als ${ergebnis.vorher}.` : ''), 'gut');
+      $('wiederherstellen-bereich').classList.add('versteckt');
+      $('sicherung-datei').value = '';
+      letzterText = '';
+      laden();
+    } catch (e) { sicherungMeldung(e.message, 'fehler'); }
+    knopf.disabled = false;
+  });
+
   // ---------- Leiste ----------
 
   // Vorschau: Thema und Helligkeit gleich zeigen, beim Schließen ohne Speichern zurück
@@ -607,6 +726,7 @@
   });
 
   $('neu-knopf').addEventListener('click', () => oeffneEigene(null));
+  $('sicherung-knopf').addEventListener('click', oeffneSicherung);
   $('alle-stoppen-knopf').addEventListener('click', alleStoppen);
   $('beenden-knopf').addEventListener('click', zentraleBeenden);
   $('neustart-knopf').addEventListener('click', () => systemAusschalten('neustarten'));

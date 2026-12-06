@@ -36,10 +36,11 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 3. [Starten](#starten) und [Beenden](#beenden)
 4. [Für die Klasse](#für-die-klasse)
 5. [Die Verwaltung](#die-verwaltung)
-6. [Neue Apps ergänzen](#neue-apps-ergänzen)
-7. [Raspberry Pi](#raspberry-pi)
-8. [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
-9. [Dateien](#dateien) und [Lizenz](#lizenz)
+6. [Sicherung und Wiederherstellung](#sicherung-und-wiederherstellung)
+7. [Neue Apps ergänzen](#neue-apps-ergänzen)
+8. [Raspberry Pi](#raspberry-pi)
+9. [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
+10. [Dateien](#dateien) und [Lizenz](#lizenz)
 
 ## Schnellstart
 
@@ -110,6 +111,30 @@ Je App gibt es:
 <img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
 
 Unter **Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite, ein neues Passwort und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
+
+## Sicherung und Wiederherstellung
+
+**Sicherung** oben in der Verwaltung sichert Einstellungen und Daten als eine ZIP-Datei auf dem Gerät, an dem du gerade sitzt. Läuft die Zentrale auf dem Raspberry Pi, liegt die Sicherung damit nicht auf dessen SD-Karte.
+
+Alle Teile sind angehakt. Wer nur eine oder zwei Apps sichern will, hakt die anderen ab.
+
+| Teil | Was gesichert wird |
+| --- | --- |
+| Schulapp-Zentrale | `zentrale-einstellungen.json`: Apps, Reihenfolge, Sichtbarkeit, Farb-Thema, selbst ergänzte Apps |
+| Coding-Wettbewerb | `.env`, `data/` (die Datenbank wird stimmig kopiert, auch während die App läuft), `uploads/` |
+| Zeitstrahl-Werkstatt | `einstellungen.txt`, `daten/` ohne `daten/sicherungen` (die eigenen Tageskopien der Werkstatt) |
+| NetzWerkstatt | `netzwerkstatt-daten.json` (Klassen und Lehrer-Passwort) |
+| Scratch-Anleitungen | `einstellungen.ini` (Name, Sterne), `data/anleitungen.json`; die PDFs nur mit dem Häkchen **PDF-Anleitungen mitsichern** |
+
+Das Maus-Training hat keine Daten. Bei selbst ergänzten Apps weiß die Zentrale nicht, wo die Daten liegen, und sichert sie nicht.
+
+**Wiederherstellen:** im selben Dialog die ZIP-Datei auswählen. Die Zentrale zeigt, was darin steckt (alles angehakt), und spielt nur das Angehakte ein. Dabei gilt:
+
+- Laufende Apps werden kurz gestoppt und danach wieder gestartet.
+- Ordner wie `daten/` oder `uploads/` werden ganz durch den Stand aus der Sicherung ersetzt. PDFs der Scratch-Anleitungen kommen nur dazu, gelöscht wird dort nichts.
+- Die Ordner der Apps, Port, Passwort und „Verwaltung im Schulnetz“ der Zentrale bleiben, wie sie auf diesem Rechner sind. So lässt sich eine Sicherung vom Windows-PC auch auf dem Pi einspielen.
+- Vorher legt die Zentrale eine Sicherung des jetzigen Stands in `sicherungen/` an (die letzten fünf bleiben).
+- Eine App muss auf dem Rechner installiert sein, bevor ihre Daten zurückkommen. Nach einem SD-Karten-Defekt also erst die Zentrale einrichten, die Apps installieren, dann wiederherstellen.
 
 ## Neue Apps ergänzen
 
@@ -188,11 +213,13 @@ zentrale/einstellungen.py      Einstellungen der Apps lesen und schreiben
 zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Kommentare zu verlieren
 zentrale/konfig.py             Eigene Einstellungen und selbst ergänzte Apps
 zentrale/konto.py              Passwort und Anmeldung der Verwaltung
+zentrale/sicherung.py          Sicherung und Wiederherstellung als ZIP-Datei
 web/                           Startseite und Verwaltung (HTML, CSS, JavaScript)
 tests/                         Tests:  python3 -m unittest -v
 zentrale-einstellungen.json    legt die Zentrale beim ersten Start an (nicht im Repository)
 logs/                          Protokolle der Apps (nicht im Repository)
 apps/                          von der Zentrale installierte Apps (nicht im Repository)
+sicherungen/                   automatische Sicherungen vor dem Wiederherstellen (nicht im Repository)
 ```
 
 Die Zentrale braucht nur Python 3.9 oder neuer, keine weiteren Pakete. Sie läuft unter Windows, macOS und Linux, auch auf dem Raspberry Pi; die Tests laufen auf GitHub auf allen drei Systemen. Der QR-Code stammt aus der NetzWerkstatt.

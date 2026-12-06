@@ -6,13 +6,16 @@ import json
 import mimetypes
 import os
 import re
+import secrets
+import shutil
 import socket
+import tempfile
 import threading
 import time
 import urllib.parse
 from http import cookies
 
-from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, system
+from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, sicherung, system
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -21,12 +24,13 @@ THEMEN = ("wald", "ozean", "sonne", "beere", "kirsche", "schiefer", "kontrast")
 MODI = ("auto", "hell", "dunkel")
 KOPF = "X-Zentrale"  # eigener Kopf: Fremde Webseiten können ihn nicht ohne Rückfrage senden
 MAX_KOERPER = 64 * 1024
+MAX_SICHERUNG = 8 * 1024 ** 3  # hochgeladene Sicherung (mit PDFs kann sie groß sein)
 
 # Die Zentrale selbst, für „Updates prüfen“ und „Zentrale aktualisieren“.
 # Geschützt: eigene Einstellungen, Protokolle und die installierten Apps.
 SELBST = {
     "id": "zentrale", "name": "Schulapp-Zentrale", "repo": "Obi-Wahn/schulapp-control-center",
-    "update": "zweig", "geschuetzt": ["zentrale-einstellungen.json", "logs", "apps"],
+    "update": "zweig", "geschuetzt": ["zentrale-einstellungen.json", "logs", "apps", "sicherungen"],
 }
 SELBST_AUFTRAG = "_zentrale"  # Schlüssel in auftraege; keine App-ID beginnt mit „_“
 
@@ -65,6 +69,8 @@ class Zentrale:
         self.konto = Konto(self.konfig)
         self.prozesse = Prozesse(os.path.join(basis, "logs"))
         self.apps_ordner = os.path.join(basis, "apps")
+        self.sicherungen_ordner = os.path.join(basis, "sicherungen")
+        self.hochgeladen = {}  # Kennung -> hochgeladene Sicherung, bis sie eingespielt ist
         self.suchorte = suchorte if suchorte is not None else [self.apps_ordner, os.path.dirname(basis)]
         self.versionen = {}
         self.auftraege = {}
@@ -469,6 +475,91 @@ class Zentrale:
         threading.Timer(1.0, self.system_befehl, [aktion]).start()
         return anzahl
 
+    # ---------- Sicherung ----------
+
+    def sicherung_teile(self):
+        return {"teile": sicherung.teile(self), "ordner": self.sicherungen_ordner}
+
+    def sicherung_erstellen(self, auswahl, gross=()):
+        """Schreibt die Sicherung in eine Hilfsdatei und gibt deren Pfad zurück."""
+        os.makedirs(self.sicherungen_ordner, exist_ok=True)
+        fd, pfad = tempfile.mkstemp(prefix=".tmp-sicherung-", suffix=".zip", dir=self.sicherungen_ordner)
+        os.close(fd)
+        try:
+            sicherung.erstellen(self, pfad, auswahl, gross)
+        except BaseException:
+            os.unlink(pfad)
+            raise
+        return pfad
+
+    def _alte_uploads_entfernen(self):
+        for kennung, (pfad, zeit) in list(self.hochgeladen.items()):
+            if time.time() - zeit > 3600:
+                self.hochgeladen.pop(kennung, None)
+                try:
+                    os.unlink(pfad)
+                except OSError:
+                    pass
+
+    def sicherung_hochladen(self, quelle, laenge):
+        """Nimmt eine hochgeladene Sicherung an und sagt, was drin ist."""
+        if laenge <= 0:
+            raise ValueError("Bitte eine Sicherungsdatei auswählen.")
+        if laenge > MAX_SICHERUNG:
+            raise ValueError("Die Datei ist zu groß.")
+        os.makedirs(self.sicherungen_ordner, exist_ok=True)
+        if shutil.disk_usage(self.sicherungen_ordner).free < laenge * 3:
+            raise ValueError("Auf diesem Rechner ist nicht genug Platz frei für diese Sicherung.")
+        self._alte_uploads_entfernen()
+        fd, pfad = tempfile.mkstemp(prefix=".tmp-hochgeladen-", suffix=".zip", dir=self.sicherungen_ordner)
+        try:
+            with os.fdopen(fd, "wb") as aus:
+                rest = laenge
+                while rest > 0:
+                    stueck = quelle.read(min(rest, 1024 * 1024))
+                    if not stueck:
+                        raise ValueError("Das Hochladen wurde abgebrochen.")
+                    aus.write(stueck)
+                    rest -= len(stueck)
+            inhalt = sicherung.lesen(pfad)
+        except BaseException:
+            os.unlink(pfad)
+            raise
+        kennung = secrets.token_urlsafe(16)
+        self.hochgeladen[kennung] = (pfad, time.time())
+        teile = []
+        for teil_id, info in inhalt["teile"].items():
+            app = None if teil_id == sicherung.ZENTRALE_TEIL else self.konfig.app(teil_id)
+            eintrag = {"id": teil_id, "name": info.get("name", teil_id), "dateien": info.get("dateien", 0),
+                       "gross": bool(info.get("gross")), "symbol": "🏫" if app is None else app["symbol"]}
+            if teil_id != sicherung.ZENTRALE_TEIL:
+                ordner = self.ordner(app) if app else None
+                if not app:
+                    eintrag["problem"] = "Diese App kennt die Zentrale hier nicht."
+                elif not ordner or not os.path.isdir(ordner):
+                    eintrag["problem"] = "Auf diesem Rechner noch nicht installiert. Bitte zuerst installieren."
+                eintrag["laeuft"] = bool(app) and self.prozesse.laeuft(teil_id)
+            teile.append(eintrag)
+        return {"kennung": kennung, "erstellt": inhalt.get("erstellt"), "rechner": inhalt.get("rechner"),
+                "groesse": inhalt["groesse"], "teile": teile}
+
+    def sicherung_wiederherstellen(self, kennung, auswahl):
+        eintrag = self.hochgeladen.get(str(kennung or ""))
+        if not eintrag:
+            raise ValueError("Die hochgeladene Sicherung ist nicht mehr da. Bitte noch einmal hochladen.")
+        if not isinstance(auswahl, list):
+            raise ValueError("Ungültige Auswahl.")
+        with self.sperre:
+            ergebnis = sicherung.wiederherstellen(self, eintrag[0], [str(t) for t in auswahl],
+                                                  self.sicherungen_ordner)
+        self.hochgeladen.pop(kennung, None)
+        try:
+            os.unlink(eintrag[0])
+        except OSError:
+            pass
+        self.port = int(self.konfig.zentrale.get("port", self.port))
+        return ergebnis
+
     def mitstarten(self):
         for app in self.konfig.alle_apps():
             if app["art"] == "server" and self.konfig.app_werte(app["id"]).get("mitstarten"):
@@ -643,6 +734,10 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         try:
             if pfad == "/api/verwaltung":
                 return self.senden(200, z.uebersicht(self.host))
+            if pfad == "/api/sicherung/teile":
+                return self.senden(200, z.sicherung_teile())
+            if pfad == "/api/sicherung/herunterladen":
+                return self.sicherung_senden()
             m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll|protokoll-offen|passwort)$", pfad)
             if m:
                 if m.group(2) in ("protokoll", "protokoll-offen"):
@@ -656,7 +751,29 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, z.einstellungen_lesen(m.group(1)))
         except LookupError as fehler:
             return self.fehler(404, str(fehler))
+        except ValueError as fehler:
+            return self.fehler(400, str(fehler))
         return self.fehler(404, "Nicht gefunden.")
+
+    def sicherung_senden(self):
+        """Die Sicherung als Download, Stück für Stück (mit PDFs kann sie groß sein)."""
+        abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        auswahl = [t for t in ",".join(abfrage.get("teile", [])).split(",") if t]
+        gross = [t for t in ",".join(abfrage.get("gross", [])).split(",") if t]
+        pfad = self.zentrale.sicherung_erstellen(auswahl, gross)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(os.path.getsize(pfad)))
+            self.send_header("Content-Disposition", f'attachment; filename="{sicherung.dateiname()}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if self.command != "HEAD":
+                with open(pfad, "rb") as datei:
+                    shutil.copyfileobj(datei, self.wfile, 1024 * 1024)
+        finally:
+            os.unlink(pfad)
 
     # ---- POST ----
 
@@ -667,6 +784,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             return self.fehler(403, "Anfrage abgelehnt.")
         if not self.verwaltung_erlaubt():
             return self.fehler(403, "Die Verwaltung geht nur am Lehrer-PC.")
+        if pfad == "/api/sicherung/hochladen":
+            return self.sicherung_annehmen()
         try:
             daten = self.koerper()
         except ValueError:
@@ -704,6 +823,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if pfad == "/api/versionen":
                 z.versionen_pruefen()
                 return self.senden(200, {"ok": True})
+            if pfad == "/api/sicherung/wiederherstellen":
+                return self.senden(200, z.sicherung_wiederherstellen(daten.get("kennung"), daten.get("teile")))
             if pfad == "/api/eigene-apps":
                 return self.senden(200, {"id": z.eigene_app_speichern(daten)})
             m = re.match(r"^/api/apps/([a-z0-9-]+)/([a-z]+)$", pfad)
@@ -723,6 +844,22 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         except ValueError as fehler:
             return self.fehler(400, str(fehler))
         return self.fehler(404, "Nicht gefunden.")
+
+
+    def sicherung_annehmen(self):
+        """Hochgeladene Sicherung: Der Körper ist die ZIP-Datei selbst."""
+        try:
+            laenge = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self.fehler(400, "Ungültige Anfrage.")
+        if not self.angemeldet():
+            self.close_connection = True
+            return self.fehler(401, "Bitte anmelden.")
+        try:
+            return self.senden(200, self.zentrale.sicherung_hochladen(self.rfile, laenge))
+        except ValueError as fehler:
+            self.close_connection = True
+            return self.fehler(400, str(fehler))
 
 
 class Server(http.server.ThreadingHTTPServer):

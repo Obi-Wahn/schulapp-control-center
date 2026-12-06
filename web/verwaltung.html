@@ -15,6 +15,7 @@
     <a class="knopf" href="/" target="_blank" rel="noopener">Schüleransicht ↗</a>
     <button id="updates-knopf" type="button">Updates prüfen</button>
     <button id="neu-knopf" type="button" class="haupt">＋ App hinzufügen</button>
+    <button id="sicherung-knopf" type="button">Sicherung</button>
     <button id="zentrale-knopf" type="button">Zentrale</button>
     <button id="abmelden-knopf" type="button">Abmelden</button>
   </div>
@@ -143,6 +144,36 @@
       <button type="submit" class="haupt">Speichern</button>
     </div>
   </form>
+</dialog>
+
+<!-- Sicherung und Wiederherstellung -->
+<dialog id="sicherung-dialog" class="breit">
+  <div class="inhalt">
+    <h2>Sicherung</h2>
+    <p class="hilfe">Sichert Einstellungen und Daten der Apps als eine ZIP-Datei auf dem Gerät, an dem du gerade sitzt.
+      So ist nichts verloren, wenn z. B. die SD-Karte des Pi kaputtgeht.</p>
+    <h3>Sicherung herunterladen</h3>
+    <div id="sicherung-teile" class="auswahl-liste" aria-live="polite">…</div>
+    <div class="dialog-knoepfe links">
+      <button type="button" id="sicherung-laden" class="haupt">⬇ Sicherung herunterladen</button>
+    </div>
+    <h3>Wiederherstellen</h3>
+    <p class="hilfe">Eine Sicherung auswählen. Danach zeigt die Zentrale, was darin steckt, und du wählst aus, was zurückkommen soll.</p>
+    <input type="file" id="sicherung-datei" accept=".zip,application/zip">
+    <div id="wiederherstellen-bereich" class="versteckt">
+      <p id="wiederherstellen-info" class="leise"></p>
+      <div id="wiederherstellen-teile" class="auswahl-liste"></div>
+      <p class="hilfe">Was du anhakst, wird durch den Stand aus der Sicherung ersetzt. Laufende Apps stoppen dafür kurz und starten danach wieder.
+        Ordner, Port und Passwort der Zentrale bleiben wie auf diesem Rechner. Vorher legt die Zentrale automatisch eine Sicherung des jetzigen Stands im Ordner „sicherungen“ an.</p>
+      <div class="dialog-knoepfe links">
+        <button type="button" id="wiederherstellen-knopf" class="gefahr">Ausgewähltes wiederherstellen</button>
+      </div>
+    </div>
+    <div id="sicherung-meldung" class="meldung versteckt" role="status"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" class="haupt" data-schliessen>Schließen</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Zentrale -->
