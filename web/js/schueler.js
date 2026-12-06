@@ -46,7 +46,7 @@
     if (qrFuer === adresse) return;
     qrFuer = adresse;
     $('qr-bild').innerHTML = NWQR.svg(adresse, 360);
-    $('qr-adresse').textContent = adresse.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    $('qr-adresse').textContent = adresse.replace(/\/$/, '');
   }
   function qrZeigen(offen) {
     if (offen) qrZeichnen();
