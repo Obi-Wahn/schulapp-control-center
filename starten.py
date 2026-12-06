@@ -1,7 +1,7 @@
 """Startet die Schulapp-Zentrale.
 
     python3 starten.py                 starten und die Verwaltung im Browser öffnen
-    python3 starten.py --port 8071     anderer Port (Standard: 8070 bzw. zentrale-einstellungen.json)
+    python3 starten.py --port 8071     anderer Port (Standard: 8000 bzw. zentrale-einstellungen.json)
     python3 starten.py --kein-browser  keinen Browser öffnen
     python3 starten.py --passwort      Passwort der Verwaltung im Terminal festlegen (z. B. am
                                        Raspberry Pi ohne Bildschirm) und beenden
