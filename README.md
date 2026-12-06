@@ -91,6 +91,8 @@ Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sic
 
 ## Die Verwaltung
 
+Oben zeigt eine Zeile den **Zustand des Geräts** (alle 10 Sekunden frisch): CPU-Temperatur, Auslastung, freier Arbeitsspeicher, freier Platz (auf dem Pi: SD-Karte) und wie lange das Gerät schon läuft. Auf dem Raspberry Pi kommt die Stromversorgung dazu. Wird es kritisch, färbt sich der Wert orange oder rot: ab 70 °C (ab 80 °C rot), unter 1 GB freiem Platz, bei weniger als 10 % freiem Arbeitsspeicher und wenn das Netzteil zu wenig Strom liefert. Unter Windows und macOS fehlt die Temperatur, weil sie dort nur mit Zusatzprogrammen lesbar ist.
+
 Je App gibt es:
 
 - **Zustand:** läuft, gestoppt, abgebrochen, nicht installiert. „Läuft, aber nicht über die Zentrale gestartet“ heißt: Die App wurde von Hand gestartet. Sie erscheint trotzdem auf der Startseite, lässt sich aber nur in ihrem eigenen Fenster beenden.
@@ -214,6 +216,7 @@ zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Komment
 zentrale/konfig.py             Eigene Einstellungen und selbst ergänzte Apps
 zentrale/konto.py              Passwort und Anmeldung der Verwaltung
 zentrale/sicherung.py          Sicherung und Wiederherstellung als ZIP-Datei
+zentrale/messwerte.py          Zustand des Geräts: Temperatur, Auslastung, Speicher, Laufzeit, Strom
 web/                           Startseite und Verwaltung (HTML, CSS, JavaScript)
 tests/                         Tests:  python3 -m unittest -v
 zentrale-einstellungen.json    legt die Zentrale beim ersten Start an (nicht im Repository)

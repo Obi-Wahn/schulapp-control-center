@@ -15,7 +15,7 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, sicherung, system
+from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, sicherung, system
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -82,6 +82,7 @@ class Zentrale:
         self.selbst_version = None
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
+        self._zustand = None  # (Zeit, Messwerte): mehrere offene Verwaltungen messen nicht doppelt
         self.ports_umziehen()
 
     def ports_umziehen(self):
@@ -462,6 +463,17 @@ class Zentrale:
             self._system = {"verfuegbar": system.verfuegbar(), "geraet": system.geraet()}
         return self._system
 
+    def geraet_zustand(self):
+        """Temperatur, Auslastung, Speicher, Laufzeit für die Zeile oben in der Verwaltung."""
+        with self.sperre:
+            if self._zustand and time.time() - self._zustand[0] < 2:
+                return self._zustand[1]
+        daten = {"geraet": self.system_info()["geraet"], "werte": messwerte.messen(self.basis),
+                 "zentrale_seit": int(time.time() - float(self.gestartet))}
+        with self.sperre:
+            self._zustand = (time.time(), daten)
+        return daten
+
     def system_ausschalten(self, aktion):
         """„Pi neu starten“ / „Pi herunterfahren“: erst alle Apps stoppen, dann den Befehl geben."""
         system.befehl(aktion)  # prüft die Aktion
@@ -734,6 +746,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         try:
             if pfad == "/api/verwaltung":
                 return self.senden(200, z.uebersicht(self.host))
+            if pfad == "/api/zustand":
+                return self.senden(200, z.geraet_zustand())
             if pfad == "/api/sicherung/teile":
                 return self.senden(200, z.sicherung_teile())
             if pfad == "/api/sicherung/herunterladen":
