@@ -216,6 +216,18 @@ def _text(eintrag, schluessel, pflicht=False, laenge=200):
     return wert
 
 
+def repo_aus_text(text):
+    """„Name/Projekt“ aus allem, was man aus dem Browser kopiert: Link, Link mit /tree/main, .git …"""
+    repo = str(text or "").strip()
+    repo = re.sub(r"^(https?://)?(www\.)?github\.com/", "", repo, flags=re.I)
+    repo = "/".join(repo.split("?")[0].split("#")[0].strip("/").split("/")[:2])
+    repo = re.sub(r"\.git$", "", repo)
+    if repo and not re.match(r"^[\w.-]+/[\w.-]+$", repo):
+        raise ValueError("GitHub-Repository bitte als Link (https://github.com/Name/Projekt) "
+                         "oder als „Name/Projekt“ angeben.")
+    return repo
+
+
 def eigene_app_pruefen(eintrag):
     """Prüft eine selbst ergänzte App und gibt nur bekannte Felder zurück."""
     art = eintrag.get("art")
@@ -246,13 +258,11 @@ def eigene_app_pruefen(eintrag):
             raise ValueError("Der Link muss mit http:// oder https:// beginnen.")
         sauber["url"] = url
         return sauber
-    sauber["ordner"] = einstellungen.pfad_bereinigen(_text(eintrag, "ordner", pflicht=True, laenge=500))
-    repo = _text(eintrag, "repo", laenge=100)
-    repo = re.sub(r"^https?://github\.com/", "", repo, flags=re.I).strip("/")
-    repo = re.sub(r"\.git$", "", repo)
-    if repo and not re.match(r"^[\w.-]+/[\w.-]+$", repo):
-        raise ValueError("GitHub-Repository bitte als „Name/Projekt“ oder als Link angeben.")
+    repo = repo_aus_text(_text(eintrag, "repo", laenge=300))
     sauber["repo"] = repo
+    # Ohne Ordner, aber mit Repository: Die Zentrale legt die App selbst in ihren Ordner „apps“
+    ordner = _text(eintrag, "ordner", pflicht=not repo, laenge=500)
+    sauber["ordner"] = einstellungen.pfad_bereinigen(ordner) if ordner else ""
     if art == "ordner":
         startdatei = _text(eintrag, "startdatei", laenge=200) or "index.html"
         if startdatei.startswith(("/", "\\")) or ".." in startdatei.replace("\\", "/").split("/"):

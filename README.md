@@ -142,17 +142,20 @@ Das Maus-Training hat keine Daten. Bei selbst ergänzten Apps weiß die Zentrale
 
 ## Neue Apps ergänzen
 
-**＋ App hinzufügen** in der Verwaltung, dann eine von drei Arten wählen:
+**＋ App hinzufügen** in der Verwaltung, dann wählen, woher die App kommt:
 
-<img src="docs/bilder/app-hinzufuegen.png" width="70%" alt="Dialog „App hinzufügen“ mit den Arten Link, HTML-Ordner und Eigener Server, darunter Symbol, Name, Beschreibung, Ordner, Startbefehl, Port und GitHub-Repository">
+<img src="docs/bilder/app-hinzufuegen.png" width="70%" alt="Dialog „App hinzufügen“ mit „Von GitHub“ ausgewählt: Link zum Repository eingefügt, darunter „Erkannt: HTML-App“ mit dem Zielordner, Name und Beschreibung schon ausgefüllt und der Knopf „Hinzufügen und installieren“">
 
 | Art | Wofür | Was man einträgt |
 | --- | --- | --- |
+| 🐙 Von GitHub | Eine App aus einem öffentlichen GitHub-Repository | Nur den Link aus dem Browser, z. B. `https://github.com/Name/Projekt` |
 | 🔗 Link | Eine Website im Internet oder im Schulnetz | Link |
-| 📁 HTML-Ordner | Eine Web-App aus Dateien, ohne Server (wie das Maus-Training) | Ordner und Startdatei |
+| 📁 HTML-Ordner | Eine Web-App aus Dateien, die schon auf dem Rechner liegt (wie das Maus-Training) | Ordner und Startdatei |
 | ⚙️ Eigener Server | Ein Programm, das einen Webserver startet | Ordner, Startbefehl (z. B. `python server.py`), Port, Seite für die Klasse |
 
-Dazu Name, Symbol (ein Emoji), eine kurze Beschreibung für die Kachel und auf Wunsch die Adresse des Admin-Bereichs (z. B. `/admin`). Bei HTML-Ordnern und eigenen Servern lässt sich ein GitHub-Repository (`Name/Projekt`) eintragen. Dann gibt es auch **Aktualisieren** und, solange der Ordner noch fehlt, **Von GitHub installieren**.
+**Von GitHub:** Die Zentrale schaut ins Repository und erkennt selbst, ob es eine HTML-App ist (`index.html`, auch in `docs/` o. ä.) oder ein Server (`package.json` mit `start`, `server.py`, `app.py` …). Name und Beschreibung übernimmt sie aus dem Repository. **Hinzufügen und installieren** lädt die App sofort in den Ordner `apps/` der Zentrale, den Fortschritt zeigt ihre Karte. Danach bringt **Aktualisieren** sie auf den neuesten Stand. Unter „Mehr Optionen“ lassen sich ein anderer Ordner, die Startdatei und der Admin-Bereich ändern. Braucht ein Server Pakete (`npm install`, `pip install -r requirements.txt`), weist der Dialog darauf hin.
+
+Dazu Name, Symbol (ein Emoji), eine kurze Beschreibung für die Kachel und auf Wunsch die Adresse des Admin-Bereichs (z. B. `/admin`). Auch bei HTML-Ordnern und eigenen Servern lässt sich ein GitHub-Repository eintragen. Dann gibt es **Aktualisieren** und, solange der Ordner noch fehlt, **Von GitHub installieren**.
 
 Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rechner bleibt dabei erhalten.
 

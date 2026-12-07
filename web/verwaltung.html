@@ -116,12 +116,24 @@
     <h2 id="eigene-titel">App hinzufügen</h2>
     <p class="hilfe">Jede App erscheint als Kachel auf der Startseite der Klasse.</p>
     <input type="hidden" name="id">
-    <label>Art der App</label>
-    <div class="arten">
-      <label><input type="radio" name="art" value="link" checked>🔗 Link<span>Eine Website im Internet oder im Schulnetz</span></label>
-      <label><input type="radio" name="art" value="ordner">📁 HTML-Ordner<span>Eine Web-App aus Dateien, ohne eigenen Server</span></label>
+    <label>Woher kommt die App?</label>
+    <div class="arten vier">
+      <label id="art-github"><input type="radio" name="art" value="github" checked>🐙 Von GitHub<span>Link zum Repository einfügen, die Zentrale installiert alles</span></label>
+      <label><input type="radio" name="art" value="link">🔗 Link<span>Eine Website im Internet oder im Schulnetz</span></label>
+      <label><input type="radio" name="art" value="ordner">📁 HTML-Ordner<span>Web-App aus Dateien, schon auf diesem Rechner</span></label>
       <label><input type="radio" name="art" value="server">⚙️ Eigener Server<span>Ein Programm, das die Zentrale startet und stoppt</span></label>
     </div>
+    <div data-fuer="github">
+      <label for="e-github">Link zum GitHub-Repository</label>
+      <div class="reihe">
+        <input id="e-github" placeholder="https://github.com/Name/Projekt" autocomplete="off" spellcheck="false">
+        <button type="button" id="e-github-pruefen">Prüfen</button>
+      </div>
+      <p class="hilfe">Einfach die Adresse aus dem Browser kopieren und hier einfügen. Das Repository muss öffentlich sein.</p>
+      <div id="e-erkannt" class="erkannt versteckt" aria-live="polite"></div>
+    </div>
+    <p class="hilfe github-tipp" data-fuer="ordner server" data-nicht-github>Kommt die App von GitHub?
+      <button type="button" class="textknopf" id="e-zu-github">Dann besser „Von GitHub“ wählen</button>, dann lädt die Zentrale sie selbst herunter.</p>
     <div class="zwei">
       <div><label for="e-symbol">Symbol</label><input id="e-symbol" name="symbol" maxlength="8" placeholder="⭐"></div>
       <div><label for="e-name">Name</label><input id="e-name" name="name" maxlength="60" required placeholder="z. B. Tipp-Trainer"></div>
@@ -132,15 +144,6 @@
       <label for="e-url">Link</label>
       <input id="e-url" name="url" type="url" placeholder="https://…">
     </div>
-    <div data-fuer="ordner server">
-      <label for="e-ordner">Ordner auf diesem Rechner</label>
-      <input id="e-ordner" name="ordner" placeholder="z. B. C:\Users\…\Dokumente\tipp-trainer">
-      <p class="hilfe">Den Pfad im Explorer bzw. Finder kopieren und hier einfügen. Gibt es den Ordner noch nicht, kann die Zentrale ihn von GitHub installieren.</p>
-    </div>
-    <div data-fuer="ordner">
-      <label for="e-startdatei">Startdatei im Ordner</label>
-      <input id="e-startdatei" name="startdatei" placeholder="index.html">
-    </div>
     <div data-fuer="server">
       <label for="e-befehl">Startbefehl (wird im Ordner ausgeführt)</label>
       <input id="e-befehl" name="befehl" placeholder="z. B. python server.py  oder  node server.js">
@@ -149,17 +152,29 @@
         <div><label for="e-pfad">Seite für die Klasse</label><input id="e-pfad" name="pfad" placeholder="/"></div>
       </div>
     </div>
-    <label for="e-admin">Admin-Bereich (freiwillig)</label>
-    <input id="e-admin" name="admin" placeholder="z. B. /admin  oder  https://…/lehrer">
-    <p class="hilfe">Dorthin führt der Knopf „Admin-Bereich“ in der Verwaltung. Eine Seite wie /admin gilt innerhalb der App.</p>
-    <div data-fuer="ordner server">
-      <label for="e-repo">GitHub-Repository (freiwillig, für „Aktualisieren“)</label>
-      <input id="e-repo" name="repo" placeholder="z. B. Obi-Wahn/tipp-trainer">
-    </div>
+    <details id="e-mehr" class="mehr" open>
+      <summary>Mehr Optionen (Ordner, Startdatei, Admin-Bereich)</summary>
+      <div data-fuer="ordner server">
+        <label for="e-ordner" id="e-ordner-titel">Ordner auf diesem Rechner</label>
+        <input id="e-ordner" name="ordner" placeholder="z. B. C:\Users\…\Dokumente\tipp-trainer">
+        <p class="hilfe" id="e-ordner-hilfe">Den Pfad im Explorer bzw. Finder kopieren und hier einfügen.</p>
+      </div>
+      <div data-fuer="ordner">
+        <label for="e-startdatei">Startdatei im Ordner</label>
+        <input id="e-startdatei" name="startdatei" placeholder="index.html">
+      </div>
+      <label for="e-admin">Admin-Bereich (freiwillig)</label>
+      <input id="e-admin" name="admin" placeholder="z. B. /admin  oder  https://…/lehrer">
+      <p class="hilfe">Dorthin führt der Knopf „Admin-Bereich“ in der Verwaltung. Eine Seite wie /admin gilt innerhalb der App.</p>
+      <div data-fuer="ordner server" data-nicht-github>
+        <label for="e-repo">GitHub-Repository (freiwillig, für „Aktualisieren“)</label>
+        <input id="e-repo" name="repo" placeholder="z. B. https://github.com/Name/Projekt">
+      </div>
+    </details>
     <div id="eigene-meldung" class="meldung fehler versteckt" role="alert"></div>
     <div class="dialog-knoepfe">
       <button type="button" data-schliessen>Abbrechen</button>
-      <button type="submit" class="haupt">Speichern</button>
+      <button type="submit" class="haupt" id="e-speichern">Speichern</button>
     </div>
   </form>
 </dialog>

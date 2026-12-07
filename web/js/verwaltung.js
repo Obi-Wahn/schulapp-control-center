@@ -619,24 +619,177 @@
   // ---------- Eigene Apps ----------
 
   const eigeneFormular = $('eigene-formular');
+  // Was „Prüfen“ zuletzt im GitHub-Repository gefunden hat
+  let erkannt = null;
+  // Felder, die „Prüfen“ selbst ausgefüllt hat (die darf ein neues „Prüfen“ wieder überschreiben)
+  let vorschlaege = {};
+
+  // Bei „Von GitHub“ bestimmt das Repository, ob es eine HTML-App oder ein Server wird
+  function wirklicheArt() {
+    const art = eigeneFormular.elements.art.value;
+    if (art !== 'github') return art;
+    return erkannt && erkannt.art ? erkannt.art : null;
+  }
 
   function artAnzeigen() {
     const art = eigeneFormular.elements.art.value;
+    const github = art === 'github';
+    const wirklich = wirklicheArt();
     for (const block of eigeneFormular.querySelectorAll('[data-fuer]')) {
-      const passt = block.dataset.fuer.split(' ').includes(art);
+      const arten = block.dataset.fuer.split(' ');
+      let passt = arten.includes(art) || (github && wirklich && arten.includes(wirklich));
+      if (github && block.hasAttribute('data-nicht-github')) passt = false;
       block.classList.toggle('versteckt', !passt);
     }
+    // Bei GitHub stehen Ordner & Co. eingeklappt unter „Mehr Optionen“, sonst offen wie bisher
+    const mehr = $('e-mehr');
+    mehr.classList.toggle('ohne-titel', !github);
+    if (!github) mehr.open = true;
+    else if (!mehr.dataset.geoeffnet) mehr.open = false;
+    mehr.classList.toggle('versteckt', github && !wirklich);
+    $('e-ordner-titel').textContent = github ? 'Ordner (freiwillig)' : 'Ordner auf diesem Rechner';
+    $('e-ordner-hilfe').textContent = github
+      ? 'Leer lassen: Die Zentrale legt die App in ihren eigenen Ordner „apps“.'
+      : 'Den Pfad im Explorer bzw. Finder kopieren und hier einfügen.';
+    $('e-speichern').textContent = github ? '⬇ Hinzufügen und installieren' : 'Speichern';
+    // Den Namen füllt bei GitHub erst „Prüfen“; vorher soll der Browser nicht danach fragen
+    eigeneFormular.elements.name.required = !(github && !erkannt);
     eigeneFormular.elements.url.required = art === 'link';
-    eigeneFormular.elements.ordner.required = art !== 'link';
-    eigeneFormular.elements.befehl.required = art === 'server';
-    eigeneFormular.elements.port.required = art === 'server';
+    eigeneFormular.elements.ordner.required = art === 'ordner' || art === 'server';
+    eigeneFormular.elements.befehl.required = wirklich === 'server';
+    eigeneFormular.elements.port.required = wirklich === 'server';
   }
   for (const r of eigeneFormular.elements.art) r.addEventListener('change', artAnzeigen);
+  $('e-mehr').addEventListener('toggle', () => {
+    if (eigeneFormular.elements.art.value === 'github' && $('e-mehr').open) $('e-mehr').dataset.geoeffnet = '1';
+  });
+  $('e-zu-github').addEventListener('click', () => {
+    for (const r of eigeneFormular.elements.art) r.checked = r.value === 'github';
+    const repo = eigeneFormular.elements.repo.value.trim();
+    if (repo && !$('e-github').value.trim()) $('e-github').value = repo;
+    artAnzeigen();
+    $('e-github').focus();
+  });
+
+  function repoGroesse(kb) {
+    if (!kb) return '';
+    if (kb < 1024) return `ca. ${kb} KB`;
+    const mb = kb / 1024;
+    return `ca. ${mb < 10 ? mb.toFixed(1).replace('.', ',') : Math.round(mb)} MB`;
+  }
+
+  // Ein Feld nur füllen, wenn es leer ist oder noch den alten Vorschlag enthält
+  function vorschlagen(name, wert) {
+    const feld = eigeneFormular.elements[name];
+    if (wert === undefined || wert === null) return;
+    if (!feld.value || feld.value === vorschlaege[name]) {
+      feld.value = wert;
+      vorschlaege[name] = String(wert);
+    }
+  }
+
+  function erkanntZeigen() {
+    const box = $('e-erkannt');
+    box.replaceChildren();
+    box.className = 'erkannt';
+    if (!erkannt) { box.classList.add('versteckt'); return; }
+    const umfang = repoGroesse(erkannt.groesse_kb);
+    if (erkannt.art === 'ordner') {
+      box.append(el('strong', { text: `✔ Erkannt: HTML-App (Startdatei ${eigeneFormular.elements.startdatei.value || erkannt.startdatei}${umfang ? ', ' + umfang : ''})` }));
+    } else if (erkannt.art === 'server') {
+      box.append(el('strong', { text: `✔ Erkannt: eigener Server (Start mit „${erkannt.befehl}“${umfang ? ', ' + umfang : ''})` }),
+        el('p', { text: 'Bitte unten prüfen, auf welchem Port das Programm läuft.' }));
+    } else {
+      box.classList.add('warn');
+      box.append(el('strong', { text: 'Die Art der App ließ sich nicht sicher erkennen.' }),
+        el('p', { text: 'Was ist es?' }),
+        el('div', { klasse: 'knoepfe' },
+          el('button', { type: 'button', klasse: 'klein', text: '📁 HTML-App (Dateien im Browser)', onclick: () => { erkannt.art = 'ordner'; vorschlagen('startdatei', 'index.html'); artAnzeigen(); erkanntZeigen(); } }),
+          el('button', { type: 'button', klasse: 'klein', text: '⚙️ Server (Programm)', onclick: () => { erkannt.art = 'server'; artAnzeigen(); erkanntZeigen(); } })));
+      return;
+    }
+    if (erkannt.hinweis) box.append(el('p', { text: '⚠ ' + erkannt.hinweis }));
+    const ordner = eigeneFormular.elements.ordner.value.trim();
+    if (erkannt.ordner_belegt && !ordner) {
+      box.classList.add('warn');
+      box.append(el('p', { text: `Der Ordner ${erkannt.ordner} ist schon belegt. Unter „Mehr Optionen“ bitte einen anderen, leeren Ordner eintragen.` }));
+    } else {
+      box.append(el('p', {}, 'Wird installiert nach ', el('code', { text: ordner || erkannt.ordner }),
+        '. „Aktualisieren“ holt später den neuesten Stand von GitHub.'));
+    }
+  }
+
+  let pruefung = null;
+  let fehlgeschlagen = '';
+  // Vorschläge aus einem früheren Prüfen wieder leeren, wenn das neue Prüfen nichts ergibt
+  function vorschlaegeLeeren() {
+    for (const [name, wert] of Object.entries(vorschlaege)) {
+      if (eigeneFormular.elements[name].value === wert && name !== 'port') eigeneFormular.elements[name].value = '';
+    }
+    vorschlaege = {};
+  }
+  async function githubPruefen(nochmal) {
+    const text = $('e-github').value.trim();
+    if (!text) { erkannt = null; erkanntZeigen(); artAnzeigen(); return null; }
+    if (erkannt && erkannt.eingabe === text) return erkannt;
+    // Ein fehlgeschlagener Link wird nur auf ausdrücklichen Wunsch noch einmal gefragt
+    if (text === fehlgeschlagen && nochmal !== true) return null;
+    if (pruefung && pruefung.text === text) return pruefung.versprechen;
+    const box = $('e-erkannt');
+    box.className = 'erkannt';
+    box.replaceChildren(el('strong', { text: 'Schaue im Repository nach …' }));
+    $('e-github-pruefen').disabled = true;
+    const versprechen = (async () => {
+      try {
+        const daten = await api('/api/github-pruefen', { repo: text });
+        daten.eingabe = text;
+        fehlgeschlagen = '';
+        if (erkannt && erkannt.repo !== daten.repo) vorschlaegeLeeren();
+        erkannt = daten;
+        vorschlagen('name', daten.name);
+        vorschlagen('beschreibung', daten.beschreibung);
+        vorschlagen('startdatei', daten.startdatei);
+        vorschlagen('befehl', daten.befehl);
+        vorschlagen('port', daten.port);
+        artAnzeigen();
+        erkanntZeigen();
+        return daten;
+      } catch (fehler) {
+        erkannt = null;
+        fehlgeschlagen = text;
+        vorschlaegeLeeren();
+        artAnzeigen();
+        box.className = 'erkannt fehler';
+        box.replaceChildren(el('strong', { text: 'Das hat nicht geklappt.' }), el('p', { text: fehler.message }));
+        return null;
+      } finally {
+        $('e-github-pruefen').disabled = false;
+        pruefung = null;
+      }
+    })();
+    pruefung = { text, versprechen };
+    return versprechen;
+  }
+  $('e-github-pruefen').addEventListener('click', () => githubPruefen(true));
+  $('e-github').addEventListener('change', () => githubPruefen());
+  $('e-github').addEventListener('paste', () => setTimeout(() => githubPruefen(), 0));
+  $('e-github').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); githubPruefen(true); }
+  });
+  eigeneFormular.elements.ordner.addEventListener('input', () => { if (erkannt) erkanntZeigen(); });
 
   async function oeffneEigene(app) {
     eigeneFormular.reset();
     eigeneFormular.elements.id.value = '';
+    erkannt = null;
+    fehlgeschlagen = '';
+    vorschlaege = {};
+    delete $('e-mehr').dataset.geoeffnet;
+    erkanntZeigen();
     $('eigene-titel').textContent = 'App hinzufügen';
+    // „Von GitHub“ gibt es nur beim Hinzufügen; eine vorhandene App bleibt, was sie ist
+    $('art-github').classList.toggle('versteckt', Boolean(app));
+    $('eigene-dialog').querySelector('.arten').classList.toggle('vier', !app);
     if (app) {
       try {
         const daten = await api(`/api/apps/${app.id}/einstellungen`);
@@ -658,15 +811,45 @@
 
   eigeneFormular.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const meldung = $('eigene-meldung');
+    meldung.classList.add('versteckt');
     const daten = Object.fromEntries(new FormData(eigeneFormular).entries());
+    const github = daten.art === 'github';
+    if (github) {
+      const gefunden = await githubPruefen(true);
+      if (!gefunden) {
+        meldung.textContent = $('e-github').value.trim()
+          ? 'Bitte zuerst einen Link zu einem öffentlichen GitHub-Repository einfügen, das sich prüfen lässt.'
+          : 'Bitte den Link zum GitHub-Repository einfügen.';
+        meldung.classList.remove('versteckt');
+        return;
+      }
+      if (!gefunden.art) {
+        meldung.textContent = 'Bitte oben auswählen, ob es eine HTML-App oder ein Server ist.';
+        meldung.classList.remove('versteckt');
+        return;
+      }
+      // Felder, die erst nach dem Prüfen sichtbar wurden, noch einmal nachsehen lassen
+      if (!eigeneFormular.reportValidity()) return;
+      Object.assign(daten, Object.fromEntries(new FormData(eigeneFormular).entries()));
+      daten.art = gefunden.art;
+      daten.repo = gefunden.repo;
+      daten.installieren = true;
+    }
+    const knopfSpeichern = $('e-speichern');
+    knopfSpeichern.disabled = true;
     try {
       await api('/api/eigene-apps', daten);
       $('eigene-dialog').close();
-      toast(daten.id ? 'Gespeichert.' : 'App hinzugefügt. Sie steht unten in der Liste.');
+      toast(daten.id ? 'Gespeichert.'
+        : github ? 'App hinzugefügt. Die Zentrale lädt sie jetzt herunter, den Fortschritt zeigt ihre Karte unten in der Liste.'
+          : 'App hinzugefügt. Sie steht unten in der Liste.');
       laden();
     } catch (fehler) {
-      $('eigene-meldung').textContent = fehler.message;
-      $('eigene-meldung').classList.remove('versteckt');
+      meldung.textContent = fehler.message;
+      meldung.classList.remove('versteckt');
+    } finally {
+      knopfSpeichern.disabled = false;
     }
   });
 

@@ -309,6 +309,25 @@ dialog.breit { width: min(860px, calc(100vw - 32px)); }
 .arten label:has(input:checked) { border-color: var(--akzent); background: var(--akzent-hell); }
 .zwei { display: grid; grid-template-columns: 90px 1fr; gap: 0 12px; }
 
+/* App hinzufügen: „Von GitHub“ */
+#eigene-dialog { width: min(700px, calc(100vw - 32px)); }
+.arten.vier { grid-template-columns: repeat(4, 1fr); }
+.reihe { display: flex; gap: 8px; align-items: stretch; }
+.reihe input { flex: 1; min-width: 0; }
+.erkannt { border: 1px solid var(--akzent); background: var(--akzent-hell); border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
+.erkannt.warn { border-color: var(--warn); background: var(--warn-hell); }
+.erkannt.fehler { border-color: var(--fehler); background: var(--fehler-hell); }
+.erkannt strong { display: block; margin-bottom: 2px; }
+.erkannt p { margin: .3em 0 0; }
+.erkannt code { word-break: break-all; }
+.erkannt .knoepfe { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.textknopf { background: none; border: 0; padding: 0; min-height: 0; color: var(--akzent); text-decoration: underline; font: inherit; cursor: pointer; }
+details.mehr { margin-top: 14px; }
+details.mehr > summary { cursor: pointer; color: var(--text-leise); }
+details.mehr.ohne-titel > summary { display: none; }
+details.mehr.ohne-titel { margin-top: 0; }
+@media (max-width: 760px) { .arten.vier { grid-template-columns: 1fr 1fr; } }
+
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
   background: var(--text); color: var(--hg); padding: .7em 1.2em; border-radius: 12px;
