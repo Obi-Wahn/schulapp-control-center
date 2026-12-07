@@ -658,6 +658,78 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.anfrage("/apps/html/../../etc/passwd")[0], 404)
         self.assertEqual(self.anfrage("/apps/html/%2e%2e/%2e%2e/etc/passwd")[0], 404)
 
+    def test_statische_app_zwischenspeicher_und_gzip(self):
+        import gzip
+        ordner = os.path.join(self.tmp, "heft")
+        os.makedirs(ordner)
+        inhalt = ("<p>Seite</p>" * 5000).encode()
+        with open(os.path.join(ordner, "index.html"), "wb") as d:
+            d.write(inhalt)
+        with open(os.path.join(ordner, "bild.png"), "wb") as d:
+            d.write(b"\x89PNG" + b"x" * 5000)
+        self.zentrale.konfig.eigene_app_speichern({"art": "ordner", "name": "Heft", "ordner": ordner})
+
+        def holen(pfad, kopf=None, methode="GET"):
+            req = urllib.request.Request(f"http://127.0.0.1:{self.port}{pfad}", headers=kopf or {},
+                                         method=methode)
+            try:
+                with self.oeffner.open(req) as antwort:
+                    return antwort.status, antwort.headers, antwort.read()
+            except urllib.error.HTTPError as fehler:
+                return fehler.code, fehler.headers, fehler.read()
+
+        # Ohne gzip: ganze Datei, mit ETag, darf zwischengespeichert werden
+        status, kopf, daten = holen("/apps/heft/")
+        self.assertEqual((status, daten), (200, inhalt))
+        self.assertEqual(kopf["Cache-Control"], "no-cache")
+        self.assertIsNone(kopf["Content-Encoding"])
+        etag = kopf["ETag"]
+        self.assertTrue(etag)
+
+        # Gleiche Fassung: 304 ohne Inhalt
+        status, kopf, daten = holen("/apps/heft/index.html", {"If-None-Match": etag})
+        self.assertEqual((status, daten), (304, b""))
+        self.assertEqual(kopf["ETag"], etag)
+
+        # Chrome fragt bei HTTP/1.0 nur mit If-Modified-Since nach
+        geaendert = kopf["Last-Modified"]
+        self.assertEqual(holen("/apps/heft/index.html", {"If-Modified-Since": geaendert})[0], 304)
+        self.assertEqual(holen("/apps/heft/index.html", {"If-Modified-Since": "Mon, 01 Jan 2001 00:00:00 GMT"})[0],
+                         200)
+        self.assertEqual(holen("/apps/heft/index.html", {"If-Modified-Since": "Unsinn"})[0], 200)
+
+        # Mit gzip: gepackt und kleiner
+        status, kopf, daten = holen("/apps/heft/index.html", {"Accept-Encoding": "gzip, deflate"})
+        self.assertEqual(status, 200)
+        self.assertEqual(kopf["Content-Encoding"], "gzip")
+        self.assertLess(len(daten), len(inhalt) // 10)
+        self.assertEqual(gzip.decompress(daten), inhalt)
+        self.assertEqual(int(kopf["Content-Length"]), len(daten))
+        self.assertEqual(holen("/apps/heft/index.html", {"Accept-Encoding": "gzip;q=0"})[1]["Content-Encoding"],
+                         None)
+
+        # Bilder werden nicht gepackt; HEAD ohne Inhalt
+        status, kopf, daten = holen("/apps/heft/bild.png", {"Accept-Encoding": "gzip"})
+        self.assertEqual((status, kopf["Content-Encoding"], len(daten)), (200, None, 5004))
+        status, kopf, daten = holen("/apps/heft/index.html", methode="HEAD")
+        self.assertEqual((status, daten, int(kopf["Content-Length"])), (200, b"", len(inhalt)))
+
+        # Neue Fassung: neuer ETag, alter gilt nicht mehr, gepackte Fassung neu
+        neu = inhalt + b"<p>neu</p>"
+        with open(os.path.join(ordner, "index.html"), "wb") as d:
+            d.write(neu)
+        status, kopf, daten = holen("/apps/heft/index.html", {"If-None-Match": etag, "Accept-Encoding": "gzip"})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(kopf["ETag"], etag)
+        self.assertEqual(gzip.decompress(daten), neu)
+
+    def test_gzip_kopf(self):
+        self.assertTrue(server._nimmt_gzip("gzip, deflate, br"))
+        self.assertTrue(server._nimmt_gzip("br;q=1.0, gzip;q=0.8"))
+        self.assertFalse(server._nimmt_gzip("gzip;q=0"))
+        self.assertFalse(server._nimmt_gzip("identity"))
+        self.assertFalse(server._nimmt_gzip(None))
+
 HELFER = '''
 import json, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
