@@ -1,5 +1,7 @@
 """Der Webserver der Zentrale: Startseite für Schüler, Verwaltung für Lehrkräfte."""
 
+import email.utils
+import gzip
 import http.server
 import ipaddress
 import json
@@ -683,6 +685,69 @@ def _sicher_im_ordner(ordner, pfad):
     return ziel if os.path.isfile(ziel) else None
 
 
+# ---------- Gepackte Dateien für HTML-Ordner-Apps ----------
+
+PACKBARE_TYPEN = ("application/javascript", "application/json", "image/svg+xml",
+                  "application/xml", "application/xhtml+xml", "application/wasm")
+PACKEN_AB = 1024            # kleinere Dateien gehen ungepackt
+GEPACKT_HOECHSTENS = 128 * 1024 * 1024  # so viel gepackter Inhalt bleibt im Speicher
+_gepackt_speicher = {}      # pfad -> (etag, bytes)
+_gepackt_sperre = threading.Lock()
+
+
+def _nimmt_gzip(kopf):
+    """Versteht der Browser gzip? (Accept-Encoding, q=0 heißt nein.)"""
+    for teil in (kopf or "").lower().split(","):
+        name, *werte = [t.strip() for t in teil.split(";")]
+        if name == "gzip":
+            for wert in werte:
+                if wert.startswith("q="):
+                    try:
+                        return float(wert[2:]) > 0
+                    except ValueError:
+                        return False
+            return True
+    return False
+
+
+def _unveraendert(kopf, etag, geaendert):
+    """Hat das Gerät diese Fassung schon? (Antwort 304.)
+
+    Der Server antwortet mit HTTP/1.0. Chrome und Edge fragen dann nur mit
+    If-Modified-Since nach, Safari und Firefox auch mit If-None-Match.
+    """
+    angefragt = kopf.get("If-None-Match")
+    if angefragt:
+        return etag in [t.strip().removeprefix("W/") for t in angefragt.split(",")]
+    seit = kopf.get("If-Modified-Since")
+    if not seit:
+        return False
+    try:
+        seit = email.utils.parsedate_to_datetime(seit).timestamp()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return False
+    return int(geaendert) <= seit
+
+
+def _gepackt(pfad, etag):
+    """Gepackter Inhalt einer Datei. Wird je Fassung nur einmal gepackt.
+
+    Kommen zu Stundenbeginn viele Geräte gleichzeitig, packt nur eins, die
+    anderen warten kurz und bekommen dasselbe Ergebnis.
+    """
+    with _gepackt_sperre:
+        gemerkt = _gepackt_speicher.get(pfad)
+        if gemerkt and gemerkt[0] == etag:
+            return gemerkt[1]
+        with open(pfad, "rb") as d:
+            daten = gzip.compress(d.read(), compresslevel=6, mtime=0)
+        _gepackt_speicher[pfad] = (etag, daten)
+        while sum(len(v[1]) for v in _gepackt_speicher.values()) > GEPACKT_HOECHSTENS \
+                and len(_gepackt_speicher) > 1:
+            _gepackt_speicher.pop(next(k for k in _gepackt_speicher if k != pfad))
+        return daten
+
+
 # ---------- HTTP ----------
 
 AKTIONEN = {
@@ -731,6 +796,51 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             inhalt = d.read()
         kopf = {"X-Frame-Options": "DENY"} if rahmen else {}
         self.senden(200, inhalt, typ, kopf)
+
+    def app_datei(self, pfad):
+        """Datei einer HTML-Ordner-App, mit Zwischenspeicher im Browser.
+
+        Die Geräte dürfen die Datei behalten und fragen bei jedem Öffnen nur
+        kurz nach, ob sie noch stimmt (ETag, Antwort 304 ohne Inhalt). Große
+        Textdateien gehen gepackt (gzip) über das WLAN.
+        """
+        if not pfad or not os.path.isfile(pfad):
+            return self.fehler(404, "Nicht gefunden.")
+        info = os.stat(pfad)
+        etag = f'"{info.st_size:x}-{info.st_mtime_ns:x}"'
+        typ = mimetypes.guess_type(pfad)[0] or "application/octet-stream"
+        packbar = typ.startswith("text/") or typ in PACKBARE_TYPEN
+        if typ.startswith("text/") or typ in ("application/json", "image/svg+xml"):
+            typ += "; charset=utf-8"
+        kopf = {"ETag": etag, "Last-Modified": email.utils.formatdate(info.st_mtime, usegmt=True),
+                "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer"}
+        if packbar:
+            kopf["Vary"] = "Accept-Encoding"
+        if _unveraendert(self.headers, etag, info.st_mtime):
+            self.send_response(304)
+            for name, wert in kopf.items():
+                self.send_header(name, wert)
+            self.end_headers()
+            return
+        gepackt = None
+        if packbar and info.st_size >= PACKEN_AB and _nimmt_gzip(self.headers.get("Accept-Encoding")):
+            gepackt = _gepackt(pfad, etag)
+        self.send_response(200)
+        self.send_header("Content-Type", typ)
+        if gepackt is not None:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(gepackt) if gepackt is not None else info.st_size))
+        for name, wert in kopf.items():
+            self.send_header(name, wert)
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        if gepackt is not None:
+            self.wfile.write(gepackt)
+        else:
+            with open(pfad, "rb") as d:
+                shutil.copyfileobj(d, self.wfile, 256 * 1024)
 
     def umleiten(self, ziel):
         self.send_response(303)
@@ -809,7 +919,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         if m:
             if not m.group(2):
                 return self.umleiten(f"/apps/{m.group(1)}/")
-            return self.datei(z.statische_datei(m.group(1), m.group(2)), rahmen=False)
+            return self.app_datei(z.statische_datei(m.group(1), m.group(2)))
         if pfad.startswith("/api/"):
             if not self.angemeldet():
                 return self.fehler(401, "Bitte anmelden.")

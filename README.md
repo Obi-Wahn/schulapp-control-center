@@ -156,6 +156,8 @@ Dazu Name, Symbol (ein Emoji), eine kurze Beschreibung für die Kachel und auf W
 
 Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rechner bleibt dabei erhalten.
 
+HTML-Ordner liefert die Zentrale gepackt aus, und die Geräte behalten die Dateien: Beim nächsten Öffnen fragen sie nur kurz nach, ob es eine neue Fassung gibt. Große Apps wie das [Lernsachen-Heft](https://github.com/Majort0m0/Lernsachen-Heft) (etwa 13 MB) gehen so nur einmal je Version über das WLAN, und zwar mit etwa 7 MB.
+
 ## Raspberry Pi
 
 Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 mit Raspberry Pi OS ab Bookworm (dort gibt es Python 3.11 für den Coding-Wettbewerb, Trixie bringt Python 3.13 mit). 2 GB Arbeitsspeicher reichen für alle Apps gleichzeitig. Der Pi braucht keinen Bildschirm: Bedient wird die Verwaltung vom Laptop der Lehrkraft aus.
