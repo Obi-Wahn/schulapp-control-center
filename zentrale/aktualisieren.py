@@ -112,6 +112,68 @@ def _repo_holen(repo, pfad=""):
     raise UpdateFehler(f"Auf GitHub fehlt etwas in „{repo}“ ({pfad}).")
 
 
+# Typische Startdateien eines Servers und der Befehl, mit dem die Zentrale ihn startet
+SERVER_DATEIEN = (("server.py", "python server.py"), ("app.py", "python app.py"), ("main.py", "python main.py"),
+                  ("server.js", "node server.js"), ("app.js", "node app.js"))
+HTML_ORDNER = ("docs", "public", "dist", "www", "web")
+
+
+def repo_erkennen(repo):
+    """Schaut in ein öffentliches GitHub-Repository und schlägt vor, wie die App eingebunden wird.
+
+    Ergebnis: repo, name, beschreibung, groesse_kb und
+    art = "ordner" (mit startdatei), "server" (mit befehl) oder None (nicht erkannt).
+    """
+    info = _repo_holen(repo)
+    repo = info.get("full_name") or repo
+    zweig = info.get("default_branch") or "main"
+    ergebnis = {
+        "repo": repo,
+        "name": (info.get("name") or repo.split("/")[-1]).replace("_", " "),
+        "beschreibung": (info.get("description") or "").strip()[:160],
+        "groesse_kb": info.get("size") or 0,
+        "art": None,
+    }
+    inhalt = _repo_holen(repo, f"/contents/?ref={zweig}")
+    namen = {e["name"].lower(): e for e in inhalt if isinstance(e, dict)}
+    dateinamen = {n for n, e in namen.items() if e.get("type") == "file"}
+    if "package.json" in dateinamen:
+        try:
+            paket = json.loads(_holen(namen["package.json"]["download_url"], roh=True))
+        except (UpdateFehler, ValueError, KeyError, TypeError):
+            paket = {}
+        if isinstance(paket, dict) and isinstance(paket.get("scripts"), dict) and paket["scripts"].get("start"):
+            ergebnis.update(art="server", befehl="npm start")
+            if paket.get("dependencies"):
+                ergebnis["hinweis"] = ("Die App braucht Node-Pakete: Vor dem ersten Start einmal "
+                                       "„npm install“ in ihrem Ordner ausführen.")
+            return ergebnis
+    # Eine index.html ganz oben ist fast immer eine HTML-App, auch wenn daneben app.js o. ä. liegt
+    if "index.html" in dateinamen:
+        ergebnis.update(art="ordner", startdatei=namen["index.html"]["name"])
+        return ergebnis
+    for datei, befehl in SERVER_DATEIEN:
+        if datei in dateinamen:
+            ergebnis.update(art="server", befehl=befehl)
+            if datei.endswith(".py") and "requirements.txt" in dateinamen:
+                ergebnis["hinweis"] = ("Die App braucht Python-Pakete: Vor dem ersten Start einmal "
+                                       "„pip install -r requirements.txt“ in ihrem Ordner ausführen.")
+            return ergebnis
+    for ordner in HTML_ORDNER:
+        if namen.get(ordner, {}).get("type") == "dir":
+            try:
+                unten = _repo_holen(repo, f"/contents/{namen[ordner]['name']}?ref={zweig}")
+            except UpdateFehler:
+                continue
+            if any(isinstance(e, dict) and e.get("name", "").lower() == "index.html" for e in unten):
+                ergebnis.update(art="ordner", startdatei=f"{namen[ordner]['name']}/index.html")
+                return ergebnis
+    html = sorted(e["name"] for n, e in namen.items() if e.get("type") == "file" and n.endswith((".html", ".htm")))
+    if html:
+        ergebnis.update(art="ordner", startdatei=html[0])
+    return ergebnis
+
+
 def neuester_stand(app, frisch=False):
     """Was auf GitHub der neueste Stand ist: {version, datum, ...}."""
     schluessel = (app["repo"], app["update"])

@@ -474,10 +474,40 @@ class Zentrale:
         self.sichtbarkeit_setzen({a["id"] for a in self.konfig.alle_apps()})
 
     def eigene_app_speichern(self, daten):
+        neu = not daten.get("id")
         app_id = self.konfig.eigene_app_speichern(daten)
-        if not daten.get("id"):
+        eintrag = next(a for a in self.konfig.daten["eigene_apps"] if a["id"] == app_id)
+        if eintrag.get("art") != "link" and not eintrag.get("ordner"):
+            # Von GitHub ohne eigenen Ordner: in den Ordner „apps“ der Zentrale
+            with self.konfig.sperre:
+                eintrag["ordner"] = os.path.join(self.apps_ordner, app_id)
+                self.konfig.speichern()
+        if neu:
             self.konfig.app_setzen(app_id, sichtbar=True)
+        if daten.get("installieren") and eintrag.get("repo"):
+            try:
+                self.installieren(app_id)
+            except ValueError:
+                if neu:
+                    self.konfig.eigene_app_entfernen(app_id)
+                raise
         return app_id
+
+    def github_pruefen(self, text):
+        """Für „App hinzufügen → Von GitHub“: Was steckt im Repository?"""
+        repo = konfig_modul.repo_aus_text(text)
+        if not repo:
+            raise ValueError("Bitte den Link zum GitHub-Repository einfügen.")
+        try:
+            ergebnis = aktualisieren.repo_erkennen(repo)
+        except aktualisieren.UpdateFehler as fehler:
+            raise ValueError(str(fehler)) from None
+        ergebnis["id"] = konfig_modul.freie_id(ergebnis["name"], {a["id"] for a in self.konfig.alle_apps()})
+        ergebnis["ordner"] = os.path.join(self.apps_ordner, ergebnis["id"])
+        if os.path.isdir(ergebnis["ordner"]) and os.listdir(ergebnis["ordner"]):
+            ergebnis["ordner_belegt"] = True
+        ergebnis["port"] = self.naechster_port()
+        return ergebnis
 
     def eigene_app_entfernen(self, app_id):
         self.prozesse.stoppen(app_id)
@@ -1039,6 +1069,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     return self.senden(200, z.profil_anwenden(m.group(1)))
                 z.konfig.profil_entfernen(m.group(1))
                 return self.senden(200, {"ok": True})
+            if pfad == "/api/github-pruefen":
+                return self.senden(200, z.github_pruefen(daten.get("repo")))
             if pfad == "/api/eigene-apps":
                 return self.senden(200, {"id": z.eigene_app_speichern(daten)})
             m = re.match(r"^/api/apps/([a-z0-9-]+)/([a-z]+)$", pfad)

@@ -196,6 +196,98 @@ class EigeneAppsTest(unittest.TestCase):
         self.assertEqual(a, "maus-training-2")
 
 
+class VonGitHubTest(unittest.TestCase):
+    """„App hinzufügen → Von GitHub“: Link einfügen, die Zentrale erkennt und installiert."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        aktualisieren._cache.clear()
+        self.addCleanup(aktualisieren._cache.clear)
+
+    def gitHub(self, dateien_, unterordner=None, paket=None, vorhanden=True):
+        """Ein erfundenes Repository „Lehrer/test-app“ mit diesen Dateien ganz oben."""
+        def holen(url, roh=False, zeitlimit=30):
+            if not vorhanden:
+                raise aktualisieren._NichtGefunden()
+            if roh:
+                return json.dumps(paket or {}).encode()
+            if url.endswith("/repos/Lehrer/test-app"):
+                return {"full_name": "Lehrer/test-app", "name": "test_app", "description": "Zum Üben",
+                        "default_branch": "main", "size": 2048}
+            if "/contents/?" in url:
+                return [{"name": n, "type": "dir" if n in (unterordner or {}) else "file",
+                         "download_url": f"https://roh/{n}"} for n in dateien_]
+            for name, inhalt in (unterordner or {}).items():
+                if f"/contents/{name}?" in url:
+                    return [{"name": n, "type": "file"} for n in inhalt]
+            raise aktualisieren._NichtGefunden()
+        return mock.patch.object(aktualisieren, "_holen", side_effect=holen)
+
+    def test_link_auslesen(self):
+        for text in ("https://github.com/Lehrer/test-app", "github.com/Lehrer/test-app/tree/main/docs",
+                     "https://github.com/Lehrer/test-app.git", "Lehrer/test-app",
+                     "https://github.com/Lehrer/test-app?tab=readme"):
+            with self.subTest(text=text):
+                self.assertEqual(konfig.repo_aus_text(text), "Lehrer/test-app")
+        with self.assertRaises(ValueError):
+            konfig.repo_aus_text("https://example.org/irgendwas")
+
+    def test_erkennen(self):
+        faelle = [
+            (["index.html", "app.js", "README.md"], None, None, ("ordner", "index.html")),
+            (["README.md", "docs"], {"docs": ["index.html"]}, None, ("ordner", "docs/index.html")),
+            (["heft.html", "README.md"], None, None, ("ordner", "heft.html")),
+            (["server.py", "requirements.txt"], None, None, ("server", "python server.py")),
+            (["package.json", "index.html"], None, {"scripts": {"start": "node s.js"}, "dependencies": {"x": "1"}},
+             ("server", "npm start")),
+            (["README.md"], None, None, (None, None)),
+        ]
+        for dateien_, unterordner, paket, (art, wert) in faelle:
+            with self.subTest(dateien=dateien_), self.gitHub(dateien_, unterordner, paket):
+                ergebnis = aktualisieren.repo_erkennen("Lehrer/test-app")
+                self.assertEqual(ergebnis["art"], art)
+                self.assertEqual(ergebnis.get("startdatei") or ergebnis.get("befehl"), wert)
+                self.assertEqual(ergebnis["name"], "test app")
+                self.assertEqual(ergebnis["beschreibung"], "Zum Üben")
+        with self.gitHub(["server.py", "requirements.txt"]):
+            self.assertIn("pip install", aktualisieren.repo_erkennen("Lehrer/test-app")["hinweis"])
+
+    def test_privat(self):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        with self.gitHub([], vorhanden=False), self.assertRaises(ValueError) as kontext:
+            z.github_pruefen("https://github.com/Lehrer/test-app")
+        self.assertIn("nicht öffentlich erreichbar", str(kontext.exception))
+
+    def test_hinzufuegen_und_installieren(self):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        z.apps_ordner = os.path.join(self.tmp, "apps")
+        with self.gitHub(["index.html"]):
+            vorschlag = z.github_pruefen("https://github.com/Lehrer/test-app")
+        self.assertEqual(vorschlag["ordner"], os.path.join(self.tmp, "apps", "test-app"))
+        with mock.patch.object(z, "installieren") as installieren:
+            app_id = z.eigene_app_speichern({"art": "ordner", "name": "Test-App", "repo": vorschlag["repo"],
+                                             "startdatei": "index.html", "ordner": "", "installieren": True})
+        installieren.assert_called_once_with(app_id)
+        app = z.konfig.app(app_id)
+        self.assertEqual(app["ordner_fest"], os.path.join(self.tmp, "apps", "test-app"))
+        self.assertEqual(app["repo"], "Lehrer/test-app")
+        # Ohne Repository bleibt der Ordner Pflicht
+        with self.assertRaises(ValueError):
+            z.eigene_app_speichern({"art": "ordner", "name": "B", "ordner": ""})
+
+    def test_belegter_ordner_legt_nichts_an(self):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        z.apps_ordner = os.path.join(self.tmp, "apps")
+        os.makedirs(os.path.join(z.apps_ordner, "test-app"))
+        with open(os.path.join(z.apps_ordner, "test-app", "alt.txt"), "w") as d:
+            d.write("alt")
+        with self.assertRaises(ValueError):
+            z.eigene_app_speichern({"art": "ordner", "name": "Test-App", "repo": "Lehrer/test-app",
+                                    "ordner": "", "installieren": True})
+        self.assertIsNone(z.konfig.app("test-app"))
+
+
 class AktualisierenTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
