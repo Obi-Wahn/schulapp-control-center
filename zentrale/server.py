@@ -80,6 +80,7 @@ class Zentrale:
         self.neustart_gewuenscht = False  # liest starten.py nach dem Anhalten: neu starten?
         self.gestartet = f"{time.time():.3f}"  # ändert sich bei jedem Start, die Verwaltung merkt so den Neustart
         self.selbst_version = None
+        self.pruefung = {"laeuft": False, "start": None, "ende": None}  # „Updates prüfen“
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
         self._zustand = None  # (Zeit, Messwerte): mehrere offene Verwaltungen messen nicht doppelt
@@ -205,6 +206,7 @@ class Zentrale:
             "mitbeenden": bool(self.prozesse.mitbeenden and self.prozesse.mitbeenden.aktiv),
             "laufend": sum(1 for a in list(self.prozesse.laufend) if self.prozesse.laeuft(a)),
             "system": self.system_info(),
+            "pruefung": dict(self.pruefung),
             "selbst": {"version": self.selbst_version, "auftrag": self.auftraege.get(SELBST_AUFTRAG),
                        "kann_aktualisieren": bool(self.beenden_ausloesen),
                        "neustart": self.neustart_gewuenscht, "gestartet": self.gestartet},
@@ -283,6 +285,23 @@ class Zentrale:
 
         self.auftrag(app_id, "Aktualisieren", arbeit)
 
+    def alle_aktualisieren(self):
+        """„Alle aktualisieren“: jede installierte App, für die es laut letzter Prüfung Neues gibt."""
+        gestartet = []
+        for app in self.konfig.alle_apps():
+            version = self.versionen.get(app["id"]) or {}
+            if version.get("aktuell") is not False or not app.get("repo") or not app.get("update"):
+                continue
+            ordner = self.ordner(app)
+            if not ordner or not einstellungen.ist_app_ordner(app, ordner):
+                continue
+            try:
+                self.aktualisieren(app["id"])
+                gestartet.append(app["name"])
+            except ValueError:
+                pass  # läuft schon ein Auftrag
+        return gestartet
+
     def installieren(self, app_id):
         app = self.app(app_id)
         if self.ordner(app) and einstellungen.ist_app_ordner(app, self.ordner(app)):
@@ -309,6 +328,15 @@ class Zentrale:
             apps = [a for a in apps if a["id"] in app_ids]
 
         def pruefen():
+            try:
+                alles_pruefen()
+            except Exception as fehler:  # noqa: BLE001 – die Prüfung soll trotzdem als beendet gelten
+                print(f"[Zentrale] Updates prüfen abgebrochen: {fehler}", flush=True)
+            finally:
+                if not app_ids:
+                    self.pruefung = dict(self.pruefung, laeuft=False, ende=time.time())
+
+        def alles_pruefen():
             if not app_ids:
                 self.selbst_version = dict(aktualisieren.vergleich(SELBST, self.basis, frisch),
                                            geprueft=time.time())
@@ -326,6 +354,10 @@ class Zentrale:
                         self.versionen[app["id"]] = {"fehler": str(fehler), "fehler_kurz": fehler.kurz,
                                                      "geprueft": time.time()}
 
+        if not app_ids:
+            if self.pruefung["laeuft"]:
+                return
+            self.pruefung = {"laeuft": True, "start": time.time(), "ende": None}
         threading.Thread(target=pruefen, daemon=True).start()
 
     def zentrale_aktualisieren(self):
@@ -879,9 +911,11 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if pfad == "/api/zentrale-aktualisieren":
                 z.zentrale_aktualisieren()
                 return self.senden(200, {"ok": True})
+            if pfad == "/api/alle-aktualisieren":
+                return self.senden(200, {"gestartet": z.alle_aktualisieren()})
             if pfad == "/api/versionen":
                 z.versionen_pruefen()
-                return self.senden(200, {"ok": True})
+                return self.senden(200, {"ok": True, "pruefung": dict(z.pruefung)})
             if pfad == "/api/sicherung/wiederherstellen":
                 return self.senden(200, z.sicherung_wiederherstellen(daten.get("kennung"), daten.get("teile")))
             if pfad == "/api/profile":

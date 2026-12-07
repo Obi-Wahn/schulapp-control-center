@@ -1238,6 +1238,67 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(post(f"/api/profile/{pid}/entfernen", {})[0], 200)
 
 
+class UpdatesPruefenTest(unittest.TestCase):
+    """„Updates prüfen“ meldet, wann es fertig ist; „Alle aktualisieren“ nimmt nur Apps mit Neuem."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+
+    def test_pruefung_laeuft_und_endet(self):
+        z = self.zentrale
+        weiter = threading.Event()
+
+        def langsam(app, ordner, frisch=False):
+            weiter.wait(5)
+            return {"installiert": None, "neu": None, "aktuell": True, "fehler": None}
+
+        with mock.patch.object(aktualisieren, "vergleich", side_effect=langsam), \
+                mock.patch.object(aktualisieren, "neuester_stand", return_value={"version": "v1", "datum": ""}):
+            self.assertFalse(z.uebersicht("localhost")["pruefung"]["laeuft"])
+            z.versionen_pruefen()
+            p = z.uebersicht("localhost")["pruefung"]
+            self.assertTrue(p["laeuft"])
+            self.assertIsNone(p["ende"])
+            z.versionen_pruefen()  # zweiter Klick startet keine zweite Prüfung
+            self.assertEqual(z.pruefung["start"], p["start"])
+            weiter.set()
+            for _ in range(100):
+                if not z.pruefung["laeuft"]:
+                    break
+                time.sleep(0.05)
+        p = z.uebersicht("localhost")["pruefung"]
+        self.assertFalse(p["laeuft"])
+        self.assertGreaterEqual(p["ende"], p["start"])
+        self.assertTrue(z.selbst_version["aktuell"])
+
+    def test_pruefung_endet_auch_bei_fehler(self):
+        z = self.zentrale
+        with mock.patch.object(aktualisieren, "vergleich", side_effect=RuntimeError("kaputt")):
+            z.versionen_pruefen()
+            for _ in range(100):
+                if not z.pruefung["laeuft"]:
+                    break
+                time.sleep(0.05)
+        self.assertFalse(z.pruefung["laeuft"])
+        self.assertIsNotNone(z.pruefung["ende"])
+
+    def test_alle_aktualisieren_nur_apps_mit_neuem(self):
+        z = self.zentrale
+        for app_id in ("maus-training", "zeitstrahl-werkstatt"):
+            ordner = os.path.join(self.tmp, app_id)
+            os.makedirs(ordner)
+            z.konfig.app_setzen(app_id, ordner=ordner)
+        z.versionen = {"maus-training": {"aktuell": False}, "zeitstrahl-werkstatt": {"aktuell": True},
+                       "netzwerkstatt": {"aktuell": False}}  # nicht installiert
+        with mock.patch.object(einstellungen, "ist_app_ordner", return_value=True), \
+                mock.patch.object(z, "aktualisieren") as aktualisieren_mock:
+            gestartet = z.alle_aktualisieren()
+        aktualisieren_mock.assert_called_once_with("maus-training")
+        self.assertEqual(gestartet, [z.app("maus-training")["name"]])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1339,3 +1400,4 @@ class PortSchemaTest(unittest.TestCase):
         self.assertEqual(daten["naechster_port"], 8600)
         b = next(a for a in daten["apps"] if a["name"] == "B")
         self.assertIn("die Schulapp-Zentrale", b["portkonflikt"])
+
