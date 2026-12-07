@@ -3,7 +3,11 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   let letzter = '';
-  let adresse = location.origin + '/';
+  // Ohne erkannte Adresse: die Adresse aus dem Browser, aber nie 127.0.0.1/localhost
+  // (das wäre auf jedem Tablet das Tablet selbst).
+  const lokal = /^(localhost|127\.|\[?::1\]?$|0\.0\.0\.0)/i.test(location.hostname);
+  const ausBrowser = lokal ? null : location.origin + '/';
+  let adresse = ausBrowser;
 
   function kachel(app) {
     const a = document.createElement('a');
@@ -28,7 +32,7 @@
       const text = JSON.stringify(daten);
       if (text === letzter) return;
       letzter = text;
-      adresse = daten.adresse || adresse;
+      adresse = daten.adresse || ausBrowser;
       if (!$('qr-flaeche').classList.contains('versteckt')) qrZeichnen();
       window.ZentraleThema.merken(daten.thema, daten.modus);
       $('name').textContent = daten.name;
@@ -45,8 +49,11 @@
   function qrZeichnen() {
     if (qrFuer === adresse) return;
     qrFuer = adresse;
-    $('qr-bild').innerHTML = NWQR.svg(adresse, 360);
-    $('qr-adresse').textContent = adresse.replace(/\/$/, '');
+    $('qr-bild').classList.toggle('versteckt', !adresse);
+    $('qr-hinweis').classList.toggle('versteckt', !adresse);
+    $('qr-fehlt').classList.toggle('versteckt', !!adresse);
+    $('qr-bild').innerHTML = adresse ? NWQR.svg(adresse, 360) : '';
+    $('qr-adresse').textContent = adresse ? adresse.replace(/\/$/, '') : 'Adresse nicht erkannt';
   }
   function qrZeigen(offen) {
     if (offen) qrZeichnen();

@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, prozesse, server, sicherung, system  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, prozesse, server, sicherung, system  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -339,6 +339,71 @@ class AktualisierenTest(unittest.TestCase):
             d.write("beschreibung: v1.5.1-3-gabc\ndatum: 2026-09-27\n")
         stand = aktualisieren.installierter_stand(katalog.NACH_ID["challenge-plattform"], self.tmp)
         self.assertEqual(stand["version"], "v1.5.1")
+
+
+class AdresseImSchulnetzTest(unittest.TestCase):
+    """QR-Code der Schülerseite: nie 127.0.0.1, auch in Netzen ohne Gateway."""
+
+    IP_AUSGABE = (
+        "1: lo    inet 127.0.0.1/8 scope host lo\n"
+        "2: eth0    inet 192.168.20.7/24 brd 192.168.20.255 scope global dynamic eth0\n"
+        "3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.zentrale.port = 8000
+
+    def erkennen(self, route=(), ip="", namen=(), system="Linux"):
+        def befehl(*teile):
+            return ip if teile[0] == "ip" else ""
+        with mock.patch.object(netz, "_ueber_route", return_value=list(route)), \
+                mock.patch.object(netz, "_befehl", side_effect=befehl), \
+                mock.patch.object(netz, "_ueber_namen", return_value=list(namen)), \
+                mock.patch.object(netz.platform, "system", return_value=system):
+            netz.adressen(neu=True)
+            return self.zentrale.eigene_adresse()
+
+    def tearDown(self):
+        netz._gemerkt = (0.0, [])
+
+    def test_schulnetz_ohne_gateway_nimmt_netzwerkkarte(self):
+        # So war es am Pi in der Schule: keine Route, Hostname zeigt auf 127.0.1.1
+        self.assertEqual(self.erkennen(ip=self.IP_AUSGABE, namen=["127.0.1.1"]), "http://192.168.20.7:8000/")
+
+    def test_nie_loopback(self):
+        self.assertIsNone(self.erkennen(route=["127.0.0.1"], ip="1: lo    inet 127.0.0.1/8 scope host lo\n",
+                                        namen=["127.0.1.1", "169.254.3.4"]))
+        self.assertEqual(server.lan_adresse(), "127.0.0.1")  # nur noch für den Host-Kopf-Notfall
+        seite = self.zentrale.startseite("localhost")
+        self.assertIsNone(seite["adresse"])
+
+    def test_route_gewinnt_wenn_echte_karte(self):
+        ip = self.IP_AUSGABE + "4: wlan0    inet 10.4.0.9/16 scope global wlan0\n"
+        self.assertEqual(self.erkennen(route=["10.4.0.9"], ip=ip), "http://10.4.0.9:8000/")
+        # VPN-Adresse ohne echte Karte wird nicht genommen
+        self.assertEqual(self.erkennen(route=["100.70.1.2", "10.4.0.9"], ip=ip), "http://10.4.0.9:8000/")
+
+    def test_windows_ueber_rechnernamen(self):
+        self.assertEqual(self.erkennen(namen=["169.254.9.9", "8.8.4.4", "10.1.2.3"], system="Windows"),
+                         "http://10.1.2.3:8000/")
+
+    def test_feste_adresse(self):
+        z = self.zentrale
+        z.zentrale_speichern({"feste_adresse": " http://pi.local/ "})
+        self.assertEqual(z.konfig.zentrale["feste_adresse"], "pi.local")
+        self.assertEqual(self.erkennen(ip=self.IP_AUSGABE), "http://pi.local:8000/")
+        z.zentrale_speichern({"feste_adresse": "192.168.5.5:9000"})
+        self.assertEqual(z.eigene_adresse(), "http://192.168.5.5:9000/")
+        for falsch in ("127.0.0.1", "localhost:8000", "a b", "<x>", "1.2.3.4:0"):
+            with self.subTest(falsch=falsch), self.assertRaises(ValueError):
+                z.zentrale_speichern({"feste_adresse": falsch})
+        z.zentrale_speichern({"feste_adresse": ""})
+        self.assertEqual(self.erkennen(ip=self.IP_AUSGABE), "http://192.168.20.7:8000/")
+
+    def test_feste_adresse_bleibt_beim_wiederherstellen(self):
+        self.assertIn("feste_adresse", sicherung.ZENTRALE_BLEIBT)
 
 
 class AdminUndThemenTest(unittest.TestCase):
