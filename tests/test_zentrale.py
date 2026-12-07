@@ -662,7 +662,7 @@ class ServerTest(unittest.TestCase):
         import gzip
         ordner = os.path.join(self.tmp, "heft")
         os.makedirs(ordner)
-        inhalt = ("<p>Lernsachen</p>" * 5000).encode()
+        inhalt = ("<p>Seite</p>" * 5000).encode()
         with open(os.path.join(ordner, "index.html"), "wb") as d:
             d.write(inhalt)
         with open(os.path.join(ordner, "bild.png"), "wb") as d:
