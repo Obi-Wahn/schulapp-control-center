@@ -183,7 +183,12 @@
   }
 
   function zeichnen() {
-    $('adresse').textContent = stand.zentrale.adresse;
+    const lokal = /^(localhost|127\.|\[?::1\]?$|0\.0\.0\.0)/i.test(location.hostname);
+    const adresse = stand.zentrale.adresse || (lokal ? '' : location.origin + '/');
+    $('adresse').textContent = adresse
+      ? adresse.replace(/\/$/, '')
+      : 'Adresse im Schulnetz nicht erkannt. Bitte unter „Zentrale“ eine feste Adresse eintragen.';
+    $('adresse').classList.toggle('fehlt', !adresse);
     const alte = stand.uebernommen || [];
     $('uebernommen-band').classList.toggle('versteckt', !alte.length);
     $('uebernommen-text').textContent = alte.length === 1
@@ -861,6 +866,11 @@
     zentraleFormular.elements.name.value = stand.zentrale.name;
     zentraleFormular.elements.untertitel.value = stand.zentrale.untertitel;
     zentraleFormular.elements.verwaltung_im_netz.checked = stand.zentrale.verwaltung_im_netz;
+    zentraleFormular.elements.feste_adresse.value = stand.zentrale.feste_adresse || '';
+    const erkannt = stand.zentrale.erkannte_adressen || [];
+    $('z-erkannt').textContent = erkannt.length
+      ? `Leer lassen = automatisch. Erkannt: ${erkannt.join(', ')}`
+      : 'Leer lassen = automatisch. Gerade wurde keine Adresse im Schulnetz erkannt.';
     for (const r of zentraleFormular.elements.thema) r.checked = r.value === stand.zentrale.thema;
     zentraleFormular.elements.modus.value = stand.zentrale.modus;
     $('zentrale-meldung').classList.add('versteckt');
@@ -872,7 +882,8 @@
     try {
       await api('/api/zentrale', {
         name: f.name.value, untertitel: f.untertitel.value,
-        verwaltung_im_netz: f.verwaltung_im_netz.checked, neues_passwort: f.neues_passwort.value,
+        verwaltung_im_netz: f.verwaltung_im_netz.checked, feste_adresse: f.feste_adresse.value,
+        neues_passwort: f.neues_passwort.value,
         thema: f.thema.value, modus: f.modus.value,
       });
       stand.zentrale.thema = f.thema.value;

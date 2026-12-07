@@ -246,6 +246,7 @@ main.verwaltung { max-width: 1100px; margin: 0 auto; padding: 20px 20px 60px; }
   background: var(--akzent-hell); border-radius: var(--rund);
 }
 .hinweisband .adresse { font-weight: 700; font-size: 1.1rem; }
+.hinweisband .adresse.fehlt { font-weight: 600; font-size: 1rem; color: var(--fehler, #b3261e); }
 .hinweisband .rechts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
 .meldung.band { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -6px 0 20px; }

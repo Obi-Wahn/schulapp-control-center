@@ -36,7 +36,7 @@ NIE = {"__pycache__", ".DS_Store", "Thumbs.db"}
 VORHER_BEHALTEN = 5  # automatische Sicherungen vor dem Wiederherstellen
 
 # Diese Werte der Zentrale gehören zum Rechner, nicht in die Sicherung
-ZENTRALE_BLEIBT = ("passwort", "port", "verwaltung_im_netz")
+ZENTRALE_BLEIBT = ("passwort", "port", "verwaltung_im_netz", "feste_adresse")
 # Je App: Ordner und ob ihre Dateien hier schon auf die neuen Ports umgestellt sind
 APP_BLEIBT = ("ordner", "port_umgezogen")
 

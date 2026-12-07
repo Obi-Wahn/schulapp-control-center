@@ -17,7 +17,7 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, sicherung, system
+from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, sicherung, system
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -42,13 +42,8 @@ mimetypes.add_type("application/wasm", ".wasm")
 
 
 def lan_adresse():
-    """Die Adresse dieses Rechners im Schulnetz (ohne Internet nötig)."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            return s.getsockname()[0]
-    except OSError:
-        return "127.0.0.1"
+    """Die Adresse dieses Rechners im Schulnetz (ohne Internet nötig), notfalls 127.0.0.1."""
+    return netz.beste() or "127.0.0.1"
 
 
 def ist_lokal(adresse):
@@ -97,7 +92,12 @@ class Zentrale:
                 print(f"[Zentrale] Port von {app['name']} nicht umgestellt: {fehler}")
 
     def eigene_adresse(self):
-        return f"http://{lan_adresse()}:{self.port}/"
+        """Adresse für QR-Code und Anzeige, oder None, wenn keine erkannt wurde (nie 127.0.0.1)."""
+        fest = self.konfig.zentrale.get("feste_adresse", "")
+        if fest:
+            return f"http://{fest}/" if ":" in fest else f"http://{fest}:{self.port}/"
+        erkannt = netz.beste()
+        return f"http://{erkannt}:{self.port}/" if erkannt else None
 
     # ---------- Hilfen ----------
 
@@ -215,7 +215,9 @@ class Zentrale:
             "zentrale": {"name": z["name"], "untertitel": z.get("untertitel", ""), "port": self.port,
                          "verwaltung_im_netz": z.get("verwaltung_im_netz", False),
                          "thema": z.get("thema", "wald"), "modus": z.get("modus", "auto"),
-                         "adresse": self.eigene_adresse()},
+                         "adresse": self.eigene_adresse(),
+                         "feste_adresse": z.get("feste_adresse", ""),
+                         "erkannte_adressen": netz.adressen()},
             "apps": apps,
             "naechster_port": self.naechster_port(),
             "profile": self.profile_uebersicht(),
@@ -532,6 +534,8 @@ class Zentrale:
             werte["modus"] = daten["modus"]
         if "verwaltung_im_netz" in daten:
             werte["verwaltung_im_netz"] = bool(daten["verwaltung_im_netz"])
+        if "feste_adresse" in daten:
+            werte["feste_adresse"] = netz.feste_adresse_pruefen(str(daten["feste_adresse"]))
         if "reihenfolge" in daten and isinstance(daten["reihenfolge"], list):
             werte["reihenfolge"] = [str(x) for x in daten["reihenfolge"]][:100]
         if werte:
