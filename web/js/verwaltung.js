@@ -6,7 +6,9 @@
   let letzterText = '';
   let protokollApp = null;
   let einstellungenApp = null;
-  let selbstZeigen = false; // nach „Updates prüfen“ auch „aktuell“ und Fehler der Zentrale zeigen
+  // „Updates prüfen“: Startzeit der eigenen Prüfung (Serverzeit) und die Apps von „Alle aktualisieren“
+  let pruefungStart = null;
+  let alleAktualisieren = null;
 
   // ---------- Hilfen ----------
 
@@ -198,6 +200,7 @@
       $(id).title = titel;
     }
     selbstZeichnen();
+    updatesZeichnen();
     profileZeichnen();
     const liste = $('apps');
     const offen = document.activeElement && liste.contains(document.activeElement)
@@ -227,16 +230,120 @@
         + 'Welcher Stand hier installiert ist, weiß die Zentrale erst nach dem ersten Aktualisieren.';
       klasse = 'info';
       knopf = true;
-    } else if (selbstZeigen && v.fehler) {
-      text = `Updates der Schulapp-Zentrale: ${v.fehler}`;
-      klasse = 'warn';
-    } else if (selbstZeigen && v.aktuell) {
-      text = `Die Schulapp-Zentrale ist auf dem neuesten Stand${v.installiert ? ` (${v.installiert.version})` : ''}.`;
-      klasse = 'gut';
     }
     $('selbst-band').className = `meldung band ${klasse}${text ? '' : ' versteckt'}`;
     $('selbst-text').textContent = text;
     $('selbst-knopf').classList.toggle('versteckt', !knopf || !selbst.kann_aktualisieren);
+  }
+
+  // Band „Updates prüfen“: eine Gesamtmeldung für die Zentrale und alle Apps mit GitHub-Repo
+  function namensListe(namen) {
+    return namen.length < 2 ? namen.join('') : `${namen.slice(0, -1).join(', ')} und ${namen[namen.length - 1]}`;
+  }
+
+  function updatesErgebnis() {
+    const eintraege = [];
+    const selbst = (stand.selbst || {}).version;
+    if (selbst) eintraege.push({ name: 'Schulapp-Zentrale', v: selbst, zentrale: true });
+    for (const app of stand.apps) {
+      if (app.kann_aktualisieren && app.installiert && app.version) eintraege.push({ name: app.name, v: app.version, app });
+    }
+    const neu = eintraege.filter((e) => !e.v.fehler && e.v.aktuell === false);
+    const fehler = eintraege.filter((e) => e.v.fehler);
+    const unklar = eintraege.filter((e) => !e.v.fehler && e.v.aktuell == null && e.v.neu);
+    const aktuell = eintraege.filter((e) => !e.v.fehler && e.v.aktuell === true);
+    return { eintraege, neu, fehler, unklar, aktuell };
+  }
+
+  function updatesZeichnen() {
+    const band = $('updates-band');
+    const knopf = $('updates-knopf');
+    const p = stand.pruefung || {};
+    knopf.disabled = !!p.laeuft;
+    knopf.textContent = p.laeuft ? 'Prüfe …' : 'Updates prüfen';
+    const alle = $('alle-aktualisieren-knopf');
+    alle.classList.add('versteckt');
+    if (pruefungStart === null && !alleAktualisieren) { band.className = 'meldung band versteckt'; return; }
+
+    let titel = '', klasse = 'info';
+    const zeilen = [];
+
+    if (alleAktualisieren) {
+      // Fortschritt und Ergebnis von „Alle aktualisieren“
+      const apps = alleAktualisieren.map((id) => stand.apps.find((a) => a.id === id)).filter(Boolean);
+      const laufend = apps.filter((a) => !a.auftrag || a.auftrag.laeuft);
+      if (laufend.length) {
+        titel = `Aktualisiere ${namensListe(laufend.map((a) => a.name))} …`;
+        for (const a of laufend) if (a.auftrag) zeilen.push(`${a.name}: ${a.auftrag.text}`);
+      } else {
+        const schief = apps.filter((a) => a.auftrag.fehler);
+        const gut = apps.filter((a) => !a.auftrag.fehler);
+        klasse = schief.length ? 'warn' : 'gut';
+        titel = gut.length ? `Fertig: ${namensListe(gut.map((a) => a.name))} ${gut.length === 1 ? 'ist' : 'sind'} jetzt aktuell.` : 'Das Aktualisieren hat nicht geklappt.';
+        for (const a of schief) zeilen.push(`${a.name}: ${a.auftrag.text}`);
+      }
+    } else if (p.laeuft || !p.ende || p.start < pruefungStart) {
+      const anzahl = stand.apps.filter((a) => a.kann_aktualisieren && a.installiert).length;
+      titel = `Frage GitHub nach neuen Versionen für die Zentrale und ${anzahl === 1 ? '1 App' : `${anzahl} Apps`} …`;
+    } else {
+      const { eintraege, neu, fehler, unklar, aktuell } = updatesErgebnis();
+      const neuApps = neu.filter((e) => !e.zentrale);
+      if (neu.length) {
+        titel = `${neu.length === 1 ? 'Update' : `${neu.length} Updates`} verfügbar: ${namensListe(neu.map((e) => e.v.neu && e.v.neu.version ? `${e.name} (${e.v.neu.version})` : e.name))}.`;
+        if (neu.some((e) => e.zentrale)) zeilen.push('Die Zentrale selbst aktualisierst du mit dem Knopf „Zentrale aktualisieren“ darunter, weil sie dabei neu startet.');
+        if (neuApps.length) {
+          alle.classList.remove('versteckt');
+          alle.textContent = neuApps.length === 1 ? `⟳ ${neuApps[0].name} aktualisieren` : `⟳ Alle ${neuApps.length} aktualisieren`;
+        }
+      } else if (!fehler.length && !unklar.length) {
+        klasse = 'gut';
+        const apps = eintraege.filter((e) => !e.zentrale).length;
+        titel = `Alles aktuell: Die Zentrale und ${apps === 1 ? 'die App sind' : `alle ${apps} Apps sind`} auf dem neuesten Stand.`;
+      } else if (!fehler.length) {
+        titel = 'Keine neuen Updates gefunden.';
+      } else {
+        klasse = 'warn';
+        titel = fehler.length === eintraege.length ? 'Die Updates ließen sich nicht prüfen.' : 'Nicht alles ließ sich prüfen.';
+      }
+      if (fehler.length) {
+        klasse = 'warn';
+        const texte = new Set(fehler.map((e) => e.v.fehler));
+        if (fehler.length > 1 && texte.size === 1 && fehler.length === eintraege.length) {
+          zeilen.push(fehler[0].v.fehler);
+        } else if (fehler.length > 1 && texte.size === 1) {
+          zeilen.push(`${namensListe(fehler.map((e) => e.name))}: ${fehler[0].v.fehler}`);
+        } else {
+          for (const e of fehler) {
+            zeilen.push(e.v.fehler_kurz === 'Repository nicht erreichbar'
+              ? `${e.name}: Repository auf GitHub nicht erreichbar, wahrscheinlich ist es privat. Mehr dazu steht an der Karte der App.`
+              : `${e.name}: ${e.v.fehler}`);
+          }
+        }
+      }
+      for (const e of unklar) {
+        zeilen.push(`${e.name}: Neuester Stand ${e.v.neu.version}, der installierte Stand ist unbekannt. „Aktualisieren“ bringt die App sicher auf den neuesten Stand.`);
+      }
+      if (aktuell.length && (neu.length || fehler.length || unklar.length)) {
+        zeilen.push(`Aktuell: ${namensListe(aktuell.map((e) => e.name))}.`);
+      }
+    }
+    band.className = `meldung band ${klasse}`;
+    $('updates-titel').textContent = titel;
+    $('updates-liste').replaceChildren(...zeilen.map((z) => el('li', { text: z })));
+  }
+
+  async function alleAppsAktualisieren() {
+    const namen = updatesErgebnis().neu.filter((e) => !e.zentrale).map((e) => e.app);
+    const laufend = namen.filter((a) => a.zustand.zustand === 'läuft');
+    if (!confirm(`${namensListe(namen.map((a) => a.name))} jetzt aktualisieren?`
+      + (laufend.length ? `\n\n${namensListe(laufend.map((a) => a.name))} ${laufend.length === 1 ? 'läuft gerade und wird' : 'laufen gerade und werden'} dafür kurz gestoppt und danach wieder gestartet.` : '')
+      + '\n\nEinstellungen und Daten der Apps bleiben erhalten.')) return;
+    try {
+      await api('/api/alle-aktualisieren', {});
+      alleAktualisieren = namen.map((a) => a.id);
+    } catch (e) { toast(e.message); }
+    await laden();
+    zeichnen();
   }
 
   async function zentraleAktualisieren() {
@@ -861,9 +968,25 @@
   });
   $('selbst-knopf').addEventListener('click', zentraleAktualisieren);
   $('updates-knopf').addEventListener('click', async () => {
-    selbstZeigen = true;
-    try { await api('/api/versionen', {}); toast('Frage GitHub nach neuen Versionen …'); } catch (e) { toast(e.message); }
-    setTimeout(laden, 2500);
+    try {
+      const antwort = await api('/api/versionen', {});
+      pruefungStart = antwort.pruefung.start;
+      alleAktualisieren = null;
+    } catch (e) { toast(e.message); return; }
+    await laden();
+    zeichnen();
+    // Solange GitHub gefragt wird, öfter nachsehen als sonst
+    const nachsehen = async () => {
+      await laden();
+      if (stand.pruefung && stand.pruefung.laeuft) setTimeout(nachsehen, 700);
+    };
+    setTimeout(nachsehen, 700);
+  });
+  $('alle-aktualisieren-knopf').addEventListener('click', alleAppsAktualisieren);
+  $('updates-schliessen').addEventListener('click', () => {
+    pruefungStart = null;
+    alleAktualisieren = null;
+    zeichnen();
   });
   $('abmelden-knopf').addEventListener('click', async () => {
     try { await api('/api/abmelden', {}); } catch (e) { /* egal */ }
