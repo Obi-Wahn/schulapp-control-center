@@ -60,8 +60,22 @@ class Konfig:
             if isinstance(gelesen.get("profile"), list):
                 daten["profile"] = [p for p in gelesen["profile"] if isinstance(p, dict) and p.get("id")]
             self.daten = daten
-            if self._ports_umziehen(gelesen):
+            geaendert = self._ports_umziehen(gelesen)
+            geaendert = self._keine_pins(daten) or geaendert
+            if geaendert:
                 self.speichern()
+
+    @staticmethod
+    def _keine_pins(daten):
+        """Eine Zwischenfassung merkte sich PINs von Apps. Die Zentrale speichert keine PINs mehr."""
+        geaendert = False
+        for werte in list(daten["apps"].values()) + daten["eigene_apps"]:
+            if isinstance(werte, dict):
+                for schluessel in ("lehrer_pin", "pin_option"):
+                    if schluessel in werte:
+                        del werte[schluessel]
+                        geaendert = True
+        return geaendert
 
     def _ports_umziehen(self, gelesen):
         """Ältere Einstellungen: Port der Zentrale von 8070 auf 8000.
@@ -280,12 +294,6 @@ def eigene_app_pruefen(eintrag):
         if not repo:
             raise ValueError("Ein Programm aus einem Release braucht das GitHub-Repository.")
         sauber["quelle"] = "release"
-        # Option zum Setzen der Lehrer-PIN (z. B. „-pin“), aus dem README beim Prüfen
-        pin_option = str(eintrag.get("pin_option") or "").strip()
-        if pin_option:
-            if not re.match(r"^--?[A-Za-z][\w-]{0,30}$", pin_option):
-                raise ValueError("Ungültige Option für die Lehrer-PIN.")
-            sauber["pin_option"] = pin_option
     try:
         port = int(eintrag.get("port"))
     except (TypeError, ValueError):

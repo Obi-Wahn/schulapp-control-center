@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, programme, prozesse, server, sicherung, system, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -478,53 +478,123 @@ class ReleaseProgrammTest(unittest.TestCase):
             z.eigene_app_speichern({"art": "server", "quelle": "release", "name": "Y", "befehl": "{programm}",
                                     "port": 8800, "ordner": ordner})
 
-    def test_lehrer_pin_aus_startausgabe(self):
+    def test_pin_zeilen_im_protokoll_verdeckt(self):
         ausgabe = ("[Zentrale] 09.12.2026 gestartet: app -addr :8500\n"
                    "Erster Start: Die PIN für die Lehrkraft lautet 080356\n"
-                   "Ändern mit: digilernbuehne -pin <neue PIN>\nDigiLernbühne läuft.\n")
-        self.assertEqual(prozesse.zugang_finden(ausgabe), "080356")
-        self.assertEqual(prozesse.zugang_finden("Neue PIN für die Lehrkraft: 123456\n"), "123456")
-        self.assertIsNone(prozesse.zugang_finden("Ändern mit: app -pin <neue PIN>\nRaumcode: 4711\n"))
+                   "Ändern mit: digilernbuehne -pin <neue PIN>\nNeue PIN für die Lehrkraft: 123456\n")
         verdeckt = prozesse.verdecken(ausgabe)
-        self.assertNotIn("080356", verdeckt)
+        for geheim in ("080356", "123456"):
+            self.assertNotIn(geheim, verdeckt)
         self.assertIn("-pin <neue PIN>", verdeckt)
-        self.assertEqual(programme.pin_option(self.README + "| `-pin <PIN>` | PIN setzen |\n| `-neue-pin` | |"), "-pin")
-        self.assertIsNone(programme.pin_option("| `-neue-pin` | neue PIN |"))
 
-    def test_lehrer_pin_merken_und_neu_setzen(self):
-        z = self.zentrale()
-        ordner = os.path.join(self.tmp, "app")
+    def test_alte_gemerkte_pins_werden_geloescht(self):
+        pfad = os.path.join(self.tmp, "z.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"apps": {"tafel": {"sichtbar": True, "lehrer_pin": "080356", "pin_option": "-pin"}},
+                       "eigene_apps": [{"id": "tafel", "art": "server", "name": "Tafel", "pin_option": "-pin"}]}, d)
+        konfig.Konfig(pfad)
+        with open(pfad, encoding="utf-8") as d:
+            text = d.read()
+        self.assertNotIn("080356", text)
+        self.assertNotIn("pin_option", text)
+        self.assertIn('"sichtbar": true', text)
+
+
+class PinZuruecksetzenTest(unittest.TestCase):
+    """PIN einer App über ihre Befehle -pin-status/-neue-pin/-pin-stdin mit -json (z. B. DigiLernbühne)."""
+
+    # Ein Programm wie die DigiLernbühne: speichert nur, ob und welche PIN gesetzt ist (hier im Klartext)
+    PROGRAMM = """#!{python}
+import json, os, sys
+a = sys.argv[1:]
+if "-h" in a:
+    sys.stderr.write("Usage:\\n  -daten string\\n  -json\\n  -neue-pin\\n  -pin string\\n  -pin-status\\n  -pin-stdin\\n")
+    sys.exit(0)
+daten = a[a.index("-daten") + 1] if "-daten" in a else "daten"
+datei = os.path.join(daten, "pin.txt")
+def antwort(**w):
+    print(json.dumps(w)); sys.exit(0 if w.get("ok") else 2)
+if "-pin-status" in a:
+    antwort(ok=True, action="status", pin_set=os.path.exists(datei))
+os.makedirs(daten, exist_ok=True)
+if "-neue-pin" in a:
+    open(datei, "w").write("042137"); antwort(ok=True, action="new", pin="042137")
+if "-pin-stdin" in a:
+    pin = sys.stdin.readline().strip()
+    if not 4 <= len(pin) <= 64:
+        antwort(ok=False, error="Die PIN muss 4 bis 64 Zeichen lang sein.", error_code="invalid_pin")
+    open(datei, "w").write(pin); antwort(ok=True, action="set")
+"""
+    ALT = "#!{python}\nimport sys\nsys.stderr.write('  -neue-pin\\n  -pin string\\n')\nsys.exit(2)\n"
+
+    def setUp(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("Das Test-Programm ist ein Skript mit #!-Zeile")
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def app_anlegen(self, inhalt=PROGRAMM, befehl="{programm} -addr :{port} -daten meine-daten"):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        z.prozesse.log_ordner = self.tmp
+        ordner = os.path.join(self.tmp, "tafel")
         os.makedirs(ordner)
-        # Ein „Programm“, das -pin versteht: ein kleines Python-Skript hinter {programm}
-        skript = os.path.join(ordner, "app.py")
-        with open(skript, "w", encoding="utf-8") as d:
-            d.write("import sys\nif '-pin' in sys.argv:\n    open('pin.txt', 'w').write(sys.argv[-1])\n"
-                    "    print('Die PIN wurde geändert.')\n")
+        programm = os.path.join(ordner, "tafel-linux-amd64")
+        with open(programm, "w", encoding="utf-8") as d:
+            d.write(inhalt.replace("{python}", sys.executable))
+        os.chmod(programm, 0o755)
+        with open(os.path.join(ordner, aktualisieren.STAND_DATEI), "w", encoding="utf-8") as d:
+            json.dump({"version": "v0.2.0", "programm": "tafel-linux-amd64"}, d)
         app_id = z.eigene_app_speichern({"art": "server", "quelle": "release", "name": "Tafel",
-                                         "repo": "Lehrer/test-app", "befehl": f"python app.py -addr :{{port}}",
-                                         "port": 8500, "ordner": ordner, "pin_option": "-pin"})
-        app = z.app(app_id)
-        self.assertTrue(z.hat_lehrer_pin(app))
-        self.assertEqual(z.app_passwort_info(app_id), {"passwort": "", "neu_moeglich": True})
-        # PIN aus der Startausgabe einer laufenden App merken
-        with open(z.prozesse.log_pfad(app_id), "w", encoding="utf-8") as d:
-            d.write("Erster Start: Die PIN für die Lehrkraft lautet 080356\n")
-        with mock.patch.object(z.prozesse, "laeuft", return_value=True):
-            self.assertEqual(z.app_passwort_info(app_id)["passwort"], "080356")
-        self.assertEqual(z.uebersicht("pi")["apps"][-1]["passwort_name"], "Lehrer-PIN")
-        # Neue PIN mit der Option der App setzen
-        neu = z.neue_lehrer_pin(app_id)["passwort"]
-        self.assertRegex(neu, r"^\d{6}$")
-        with open(os.path.join(ordner, "pin.txt")) as d:
-            self.assertEqual(d.read(), neu)
-        self.assertEqual(z.konfig.app_werte(app_id)["lehrer_pin"], neu)
-        # Bearbeiten behält die Option
-        z.eigene_app_speichern(dict(z.konfig.daten["eigene_apps"][0], name="Tafel 2"))
-        self.assertEqual(z.app(app_id)["eintrag"]["pin_option"], "-pin")
-        with self.assertRaises(ValueError):
-            z.eigene_app_speichern({"art": "server", "quelle": "release", "name": "X", "repo": "Lehrer/x",
-                                    "befehl": "{programm}", "port": 8600, "pin_option": "-pin; rm"})
+                                         "repo": "Lehrer/tafel", "befehl": befehl, "port": 8500,
+                                         "ordner": ordner})
+        return z, app_id, ordner
 
+    def test_einrichten_zufall_und_eigene_pin(self):
+        z, app_id, ordner = self.app_anlegen()
+        info = z.pin_info(app_id)
+        self.assertEqual((info["faehig"], info["pin_set"]), ("json", False))
+        # Datenordner aus dem Startbefehl, nicht der Standard
+        self.assertEqual(z.pin_setzen(app_id, {"art": "zufall"}), {"pin": "042137"})
+        self.assertTrue(os.path.exists(os.path.join(ordner, "meine-daten", "pin.txt")))
+        self.assertTrue(z.pin_info(app_id)["pin_set"])
+        z.pin_setzen(app_id, {"art": "eigene", "pin": "Sonne-4711"})
+        with open(os.path.join(ordner, "meine-daten", "pin.txt")) as d:
+            self.assertEqual(d.read(), "Sonne-4711")
+        for falsch in ("123", "x" * 65, "12345\n678"):
+            with self.subTest(pin=falsch), self.assertRaises(ValueError):
+                z.pin_setzen(app_id, {"art": "eigene", "pin": falsch})
+        # Die Zentrale merkt sich keine PIN
+        with open(os.path.join(self.tmp, "z.json"), encoding="utf-8") as d:
+            text = d.read()
+        self.assertNotIn("042137", text)
+        self.assertNotIn("Sonne-4711", text)
+        # Die Karte bekommt den Knopf
+        karte = next(a for a in z.uebersicht("pi")["apps"] if a["id"] == app_id)
+        self.assertIn("pin", karte)
+
+    def test_pin_nie_in_der_kommandozeile(self):
+        z, app_id, _ = self.app_anlegen()
+        echt = pin_modul._ausfuehren
+        aufrufe = []
+        with mock.patch.object(pin_modul, "_ausfuehren", side_effect=lambda b, *a, **k: aufrufe.append(b) or echt(b, *a, **k)):
+            z.pin_setzen(app_id, {"art": "eigene", "pin": "Mond-0815"})
+        self.assertTrue(aufrufe)
+        self.assertFalse(any("Mond-0815" in " ".join(b) for b in aufrufe))
+        self.assertIn("-pin-stdin", aufrufe[-1])
+
+    def test_alte_version_ohne_json(self):
+        z, app_id, _ = self.app_anlegen(inhalt=self.ALT)
+        info = z.pin_info(app_id)
+        self.assertEqual(info["faehig"], "alt")
+        self.assertIn("aktualisieren", info["hinweis"])
+        with self.assertRaises(ValueError) as kontext:
+            z.pin_setzen(app_id, {"art": "zufall"})
+        self.assertIn("aktualisieren", str(kontext.exception))
+
+    def test_daten_argumente(self):
+        self.assertEqual(pin_modul.daten_argumente(["/p", "-addr", ":8500", "-daten", "x y"]), ["-daten", "x y"])
+        self.assertEqual(pin_modul.daten_argumente(["/p", "--daten=/var/d"]), ["-daten", "/var/d"])
+        self.assertEqual(pin_modul.daten_argumente(["/p", "-addr", ":8500"]), [])
 
 class AktualisierenTest(unittest.TestCase):
     def setUp(self):

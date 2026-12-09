@@ -103,13 +103,38 @@
     <h2 id="passwort-titel">Passwort</h2>
     <p class="hilfe">Zum Anmelden in der Lehrkraft-Ansicht, auch an anderen Geräten. Am Beamer besser nicht aufdecken.</p>
     <p><code class="passwort" id="passwort-text">••••••</code></p>
-    <p class="hilfe versteckt" id="passwort-hinweis"></p>
     <div class="dialog-knoepfe">
-      <button type="button" id="passwort-neu" class="versteckt">Neue PIN</button>
       <button type="button" id="passwort-zeigen">Zeigen</button>
       <button type="button" class="haupt" data-schliessen>Schließen</button>
     </div>
   </div>
+</dialog>
+
+<!-- Lehrkraft-PIN einer App einrichten oder zurücksetzen -->
+<dialog id="pin-dialog">
+  <form id="pin-formular">
+    <h2 id="pin-titel">PIN zurücksetzen</h2>
+    <p class="hilfe">Mit dieser PIN meldet sich die Lehrkraft in der App an. Die Zentrale speichert sie nicht.</p>
+    <div id="pin-pruefe" class="meldung info">Frage die App …</div>
+    <div id="pin-wahl" class="versteckt">
+      <label class="schalter"><input type="radio" name="art" value="zufall" checked> Zufällige PIN erzeugen (sechsstellig)</label>
+      <label class="schalter"><input type="radio" name="art" value="eigene"> Eigene PIN eingeben</label>
+      <div id="pin-eigene" class="versteckt">
+        <label for="pin-1">PIN (4 bis 64 Zeichen)</label><input id="pin-1" type="password" minlength="4" maxlength="64" autocomplete="new-password">
+        <label for="pin-2">PIN wiederholen</label><input id="pin-2" type="password" minlength="4" maxlength="64" autocomplete="new-password">
+      </div>
+      <label class="schalter versteckt" id="pin-neustart-zeile"><input type="checkbox" id="pin-neustart"> Danach die App neu starten (trennt offene Lehrkraft-Seiten, falls die alte PIN bekannt geworden ist)</label>
+    </div>
+    <div id="pin-ergebnis" class="versteckt">
+      <p><code class="passwort pin-gross" id="pin-text"></code></p>
+      <p class="meldung warn">Bitte jetzt notieren. Die Zentrale zeigt diese PIN nur dieses eine Mal.</p>
+    </div>
+    <div id="pin-meldung" class="meldung versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen id="pin-schliessen">Abbrechen</button>
+      <button type="submit" class="haupt" id="pin-los">PIN zurücksetzen</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- Eigene App -->
@@ -119,7 +144,6 @@
     <p class="hilfe">Jede App erscheint als Kachel auf der Startseite der Klasse.</p>
     <input type="hidden" name="id">
     <input type="hidden" name="quelle">
-    <input type="hidden" name="pin_option">
     <label>Woher kommt die App?</label>
     <div class="arten fuenf">
       <label id="art-github"><input type="radio" name="art" value="github" checked>🐙 Von GitHub<span>Link zum Repository einfügen, die Zentrale installiert alles</span></label>
