@@ -497,7 +497,7 @@ class ReleaseProgrammTest(unittest.TestCase):
         os.makedirs(ordner)
         # Ein „Programm“, das -pin versteht: ein kleines Python-Skript hinter {programm}
         skript = os.path.join(ordner, "app.py")
-        with open(skript, "w") as d:
+        with open(skript, "w", encoding="utf-8") as d:
             d.write("import sys\nif '-pin' in sys.argv:\n    open('pin.txt', 'w').write(sys.argv[-1])\n"
                     "    print('Die PIN wurde geändert.')\n")
         app_id = z.eigene_app_speichern({"art": "server", "quelle": "release", "name": "Tafel",
