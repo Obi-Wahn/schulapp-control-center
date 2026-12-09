@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, prozesse, server, sicherung, system  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, prozesse, server, sicherung, system, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1630,3 +1630,185 @@ class PortSchemaTest(unittest.TestCase):
         b = next(a for a in daten["apps"] if a["name"] == "B")
         self.assertIn("die Schulapp-Zentrale", b["portkonflikt"])
 
+
+
+class ZipAppTest(unittest.TestCase):
+    """„App hinzufügen → ZIP-Datei“: hochladen, prüfen, entpacken, ersetzen, entfernen."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.z.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
+        self.z.sicherungen_ordner = os.path.join(self.tmp, "sicherungen")
+        self.z.apps_ordner = os.path.join(self.tmp, "apps")
+        self.z.konto.passwort_setzen("geheim1")
+
+    def zip_bauen(self, dateien, name="app.zip", link=None):
+        pfad = os.path.join(self.tmp, name)
+        with zipfile.ZipFile(pfad, "w") as zip_:
+            for datei, inhalt in dateien.items():
+                zip_.writestr(datei, inhalt)
+            if link:
+                info = zipfile.ZipInfo(link)
+                info.external_attr = (0o120777 << 16)
+                zip_.writestr(info, "/etc/passwd")
+        return pfad
+
+    def hochladen(self, pfad, name="Mein_Tafel-Bild.zip"):
+        with open(pfad, "rb") as datei:
+            return self.z.zip_hochladen(datei, os.path.getsize(pfad), name)
+
+    def test_oberordner_faellt_weg_und_startdatei(self):
+        pfad = self.zip_bauen({"tafel/index.html": "<h1>Hallo</h1>", "tafel/js/app.js": "1",
+                               "__MACOSX/tafel/._index.html": "x", "tafel/.DS_Store": "x"})
+        info = self.hochladen(pfad)
+        self.assertEqual(info["startdatei"], "index.html")
+        self.assertEqual(info["dateien"], 2)
+        self.assertEqual(info["name"], "Mein Tafel Bild")
+        self.assertEqual(info["id"], "mein-tafel-bild")
+        app_id = self.z.eigene_app_speichern({"art": "ordner", "name": info["name"], "zip": info["kennung"],
+                                              "startdatei": info["startdatei"]})
+        ordner = os.path.join(self.z.apps_ordner, app_id)
+        self.assertTrue(os.path.isfile(os.path.join(ordner, "index.html")))
+        self.assertTrue(os.path.isfile(os.path.join(ordner, "js", "app.js")))
+        self.assertFalse(os.path.exists(os.path.join(ordner, "__MACOSX")))
+        self.assertEqual(self.z.statische_datei(app_id, "index.html"), os.path.join(os.path.realpath(ordner), "index.html"))
+        uebersicht = next(a for a in self.z.uebersicht("localhost")["apps"] if a["id"] == app_id)
+        self.assertTrue(uebersicht["zip"])
+        self.assertTrue(uebersicht["installiert"])
+        self.assertEqual(uebersicht["url_schueler"], f"/apps/{app_id}/index.html")
+        # Die hochgeladene Datei ist danach weg
+        self.assertEqual([n for n in os.listdir(self.z.sicherungen_ordner) if n.startswith(".tmp-")], [])
+        # Bearbeiten (wie im Dialog) behält die Herkunft
+        eintrag = dict(self.z.konfig.app(app_id)["eintrag"], name="Neuer Name")
+        self.z.eigene_app_speichern(eintrag)
+        self.assertTrue(self.z.konfig.app(app_id)["zip"])
+        # Entfernen löscht den eigenen Ordner mit
+        self.z.eigene_app_entfernen(app_id)
+        self.assertFalse(os.path.exists(ordner))
+
+    def test_startdatei_in_unterordner(self):
+        info = self.hochladen(self.zip_bauen({"README.md": "x", "package.json": "{}", "dist/index.html": "a",
+                                              "dist/assets/a.js": "1"}))
+        self.assertEqual(info["startdatei"], "dist/index.html")
+        self.assertEqual(zip_apps.startdatei_finden(["b/seite.html", "start.html"]), "start.html")
+        self.assertEqual(zip_apps.startdatei_finden(["x/y/index.html", "x/a.html"]), "x/a.html")
+        # Quellcode statt fertig gebaut: Hinweis
+        info = self.hochladen(self.zip_bauen({"index.html": "a", "package.json": "{}", "src/main.js": "1"}, "q.zip"))
+        self.assertIn("gebaut", info["hinweis"])
+
+    def test_unsichere_zip_dateien(self):
+        faelle = {
+            "pfad": self.zip_bauen({"index.html": "a", "../../boese.html": "x"}, "pfad.zip"),
+            "absolut": self.zip_bauen({"index.html": "a", "/etc/boese.html": "x"}, "absolut.zip"),
+            "link": self.zip_bauen({"index.html": "a"}, "link.zip", link="verweis"),
+            "leer": self.zip_bauen({"__MACOSX/x": "x"}, "leer.zip"),
+            "server": self.zip_bauen({"server.py": "print(1)", "requirements.txt": ""}, "server.zip"),
+            "ohne_html": self.zip_bauen({"bild.png": "x"}, "bild.zip"),
+        }
+        kaputt = os.path.join(self.tmp, "kaputt.zip")
+        with open(kaputt, "wb") as datei:
+            datei.write(b"PK nicht wirklich")
+        faelle["kaputt"] = kaputt
+        for fall, pfad in faelle.items():
+            with self.subTest(fall=fall), self.assertRaises(ValueError):
+                self.hochladen(pfad)
+        self.assertEqual([n for n in os.listdir(self.z.sicherungen_ordner) if n.startswith(".tmp-")], [])
+        with self.assertRaises(ValueError):
+            self.z.zip_hochladen(io.BytesIO(b""), 0, "x.zip")
+        with self.assertRaises(ValueError):
+            self.z.eigene_app_speichern({"art": "ordner", "name": "A", "zip": "gibt-es-nicht"})
+
+    def test_zu_gross(self):
+        pfad = self.zip_bauen({"index.html": "a" * 5000, "b.html": "b" * 5000})
+        with mock.patch.object(zip_apps, "MAX_ENTPACKT", 6000):
+            with self.assertRaises(ValueError):
+                self.hochladen(pfad)
+            # Auch wenn die Angaben in der ZIP-Datei lügen: beim Entpacken wird mitgezählt
+            ziel = os.path.join(self.tmp, "ziel")
+            with mock.patch.object(zip_apps, "pruefen", lambda p: {}), self.assertRaises(ValueError):
+                zip_apps.entpacken(pfad, ziel)
+            self.assertFalse(os.path.exists(ziel))
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith(".tmp-")], [])
+
+    def test_belegter_ordner(self):
+        info = self.hochladen(self.zip_bauen({"index.html": "a"}))
+        os.makedirs(os.path.join(self.z.apps_ordner, info["id"]))
+        with open(os.path.join(self.z.apps_ordner, info["id"], "fremd.txt"), "w") as datei:
+            datei.write("x")
+        with self.assertRaises(ValueError):
+            self.z.eigene_app_speichern({"art": "ordner", "name": info["name"], "zip": info["kennung"]})
+        self.assertIsNone(self.z.konfig.app(info["id"]))
+        self.assertTrue(os.path.exists(os.path.join(self.z.apps_ordner, info["id"], "fremd.txt")))
+
+    def test_ersetzen(self):
+        info = self.hochladen(self.zip_bauen({"index.html": "alt", "alt.js": "1"}))
+        app_id = self.z.eigene_app_speichern({"art": "ordner", "name": "Tafel", "zip": info["kennung"]})
+        self.z.konfig.app_setzen(app_id, sichtbar=False)
+        ordner = os.path.join(self.z.apps_ordner, app_id)
+        neu = self.hochladen(self.zip_bauen({"v2/index.html": "neu", "v2/neu.js": "2"}, "neu.zip"))
+        ergebnis = self.z.zip_ersetzen(app_id, neu["kennung"])
+        self.assertEqual(ergebnis["startdatei"], "index.html")
+        with open(os.path.join(ordner, "index.html")) as datei:
+            self.assertEqual(datei.read(), "neu")
+        self.assertFalse(os.path.exists(os.path.join(ordner, "alt.js")))
+        self.assertFalse(self.z.sichtbar(self.z.app(app_id)))  # Einstellungen bleiben
+        self.assertEqual([n for n in os.listdir(self.z.apps_ordner) if n.startswith(".tmp-")], [])
+        # Fehlt die bisherige Startdatei, gilt die neue
+        drei = self.hochladen(self.zip_bauen({"start.html": "drei"}, "drei.zip"))
+        self.assertEqual(self.z.zip_ersetzen(app_id, drei["kennung"])["startdatei"], "start.html")
+        self.assertEqual(self.z.app(app_id)["startseite"], "start.html")
+        # Kaputte ZIP-Datei: alter Stand bleibt
+        with self.assertRaises(ValueError):
+            self.z.zip_ersetzen(app_id, "gibt-es-nicht")
+        self.assertTrue(os.path.isfile(os.path.join(ordner, "start.html")))
+
+    def test_fremde_ordner_bleiben_unangetastet(self):
+        """Ein von Hand eingetragener HTML-Ordner wird weder ersetzt noch gelöscht."""
+        ordner = os.path.join(self.tmp, "eigener-ordner")
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "index.html"), "w") as datei:
+            datei.write("x")
+        app_id = self.z.eigene_app_speichern({"art": "ordner", "name": "Hand", "ordner": ordner, "quelle": "zip"})
+        info = self.hochladen(self.zip_bauen({"index.html": "a"}))
+        with self.assertRaises(ValueError):
+            self.z.zip_ersetzen(app_id, info["kennung"])
+        self.z.eigene_app_entfernen(app_id)
+        self.assertTrue(os.path.isfile(os.path.join(ordner, "index.html")))
+
+    def test_ueber_http(self):
+        port = freier_port()
+        httpd = server.erstellen(self.z, port, "127.0.0.1")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        oeffner = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(), urllib.request.ProxyHandler({}))
+        basis = f"http://127.0.0.1:{port}"
+
+        def post(pfad, koerper, kopf=None):
+            req = urllib.request.Request(basis + pfad, data=koerper,
+                                         headers={"Content-Type": "application/json", "X-Zentrale": "1", **(kopf or {})})
+            try:
+                with oeffner.open(req) as antwort:
+                    return antwort.status, json.loads(antwort.read())
+            except urllib.error.HTTPError as fehler:
+                return fehler.code, json.loads(fehler.read())
+
+        with open(self.zip_bauen({"tafel/index.html": "<p>Tafel</p>"}), "rb") as datei:
+            inhalt = datei.read()
+        zip_kopf = {"Content-Type": "application/zip", "X-Dateiname": "Klassen%20Tafel.zip"}
+        self.assertEqual(post("/api/zip/hochladen", inhalt, zip_kopf)[0], 401)
+        self.assertEqual(post("/api/anmelden", json.dumps({"passwort": "geheim1"}).encode())[0], 200)
+        status, info = post("/api/zip/hochladen", inhalt, zip_kopf)
+        self.assertEqual(status, 200, info)
+        self.assertEqual(info["name"], "Klassen Tafel")
+        status, antwort = post("/api/eigene-apps", json.dumps({"art": "ordner", "name": info["name"], "symbol": "🧮",
+                                                               "zip": info["kennung"], "quelle": "zip"}).encode())
+        self.assertEqual(status, 200, antwort)
+        with oeffner.open(f"{basis}/apps/{antwort['id']}/index.html") as seite:
+            self.assertIn(b"Tafel", seite.read())
+        status, info = post("/api/zip/hochladen", inhalt, zip_kopf)
+        status, ergebnis = post(f"/api/apps/{antwort['id']}/zip", json.dumps({"kennung": info["kennung"]}).encode())
+        self.assertEqual(status, 200, ergebnis)
+        self.assertEqual(post("/api/zip/hochladen", b"kein zip", zip_kopf)[0], 400)

@@ -116,10 +116,12 @@
     <h2 id="eigene-titel">App hinzufügen</h2>
     <p class="hilfe">Jede App erscheint als Kachel auf der Startseite der Klasse.</p>
     <input type="hidden" name="id">
+    <input type="hidden" name="quelle">
     <label>Woher kommt die App?</label>
-    <div class="arten vier">
+    <div class="arten fuenf">
       <label id="art-github"><input type="radio" name="art" value="github" checked>🐙 Von GitHub<span>Link zum Repository einfügen, die Zentrale installiert alles</span></label>
       <label><input type="radio" name="art" value="link">🔗 Link<span>Eine Website im Internet oder im Schulnetz</span></label>
+      <label id="art-zip"><input type="radio" name="art" value="zip">📦 ZIP-Datei<span>HTML-App als ZIP-Datei hochladen, z. B. vom Lehrer-PC</span></label>
       <label><input type="radio" name="art" value="ordner">📁 HTML-Ordner<span>Web-App aus Dateien, schon auf diesem Rechner</span></label>
       <label><input type="radio" name="art" value="server">⚙️ Eigener Server<span>Ein Programm, das die Zentrale startet und stoppt</span></label>
     </div>
@@ -131,6 +133,12 @@
       </div>
       <p class="hilfe">Einfach die Adresse aus dem Browser kopieren und hier einfügen. Das Repository muss öffentlich sein.</p>
       <div id="e-erkannt" class="erkannt versteckt" aria-live="polite"></div>
+    </div>
+    <div data-fuer="zip">
+      <label for="e-zip">ZIP-Datei mit der App</label>
+      <input type="file" id="e-zip" accept=".zip,application/zip">
+      <p class="hilfe">Die Zentrale entpackt sie in ihren Ordner „apps“. Liegt alles in einem Oberordner, fällt diese Ebene weg. Nur für HTML-Apps, die ohne eigenes Server-Programm laufen.</p>
+      <div id="e-zip-erkannt" class="erkannt versteckt" aria-live="polite"></div>
     </div>
     <p class="hilfe github-tipp" data-fuer="ordner server" data-nicht-github>Kommt die App von GitHub?
       <button type="button" class="textknopf" id="e-zu-github">Dann besser „Von GitHub“ wählen</button>, dann lädt die Zentrale sie selbst herunter.</p>
@@ -159,9 +167,10 @@
         <input id="e-ordner" name="ordner" placeholder="z. B. C:\Users\…\Dokumente\tipp-trainer">
         <p class="hilfe" id="e-ordner-hilfe">Den Pfad im Explorer bzw. Finder kopieren und hier einfügen.</p>
       </div>
-      <div data-fuer="ordner">
+      <div data-fuer="ordner zip">
         <label for="e-startdatei">Startdatei im Ordner</label>
-        <input id="e-startdatei" name="startdatei" placeholder="index.html">
+        <input id="e-startdatei" name="startdatei" placeholder="index.html" list="e-startdateien">
+        <datalist id="e-startdateien"></datalist>
       </div>
       <label for="e-admin">Admin-Bereich (freiwillig)</label>
       <input id="e-admin" name="admin" placeholder="z. B. /admin  oder  https://…/lehrer">

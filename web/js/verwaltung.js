@@ -134,6 +134,7 @@
     }
     if (app.installiert && (app.hat_einstellungen && !app.eigene)) knoepfe.append(knopf('⚙ Einstellungen', oeffneEinstellungen));
     if (app.art === 'server' && app.installiert) knoepfe.append(knopf('Protokoll', oeffneProtokoll));
+    if (app.eigene && app.zip) knoepfe.append(knopf('📦 Neue ZIP-Datei hochladen', zipErsetzen));
     if (app.eigene) {
       knoepfe.append(knopf('✎ Bearbeiten', oeffneEigene));
       knoepfe.append(knopf('Entfernen', entfernen, { klasse: 'klein gefahr' }));
@@ -639,6 +640,7 @@
   function artAnzeigen() {
     const art = eigeneFormular.elements.art.value;
     const github = art === 'github';
+    const zip = art === 'zip';
     const wirklich = wirklicheArt();
     for (const block of eigeneFormular.querySelectorAll('[data-fuer]')) {
       const arten = block.dataset.fuer.split(' ');
@@ -656,9 +658,9 @@
     $('e-ordner-hilfe').textContent = github
       ? 'Leer lassen: Die Zentrale legt die App in ihren eigenen Ordner „apps“.'
       : 'Den Pfad im Explorer bzw. Finder kopieren und hier einfügen.';
-    $('e-speichern').textContent = github ? '⬇ Hinzufügen und installieren' : 'Speichern';
-    // Den Namen füllt bei GitHub erst „Prüfen“; vorher soll der Browser nicht danach fragen
-    eigeneFormular.elements.name.required = !(github && !erkannt);
+    $('e-speichern').textContent = github ? '⬇ Hinzufügen und installieren' : zip ? '📦 Hinzufügen und entpacken' : 'Speichern';
+    // Den Namen füllt bei GitHub erst „Prüfen“ bzw. die ZIP-Datei; vorher soll der Browser nicht danach fragen
+    eigeneFormular.elements.name.required = !(github && !erkannt) && !(zip && !zipErkannt);
     eigeneFormular.elements.url.required = art === 'link';
     eigeneFormular.elements.ordner.required = art === 'ordner' || art === 'server';
     eigeneFormular.elements.befehl.required = wirklich === 'server';
@@ -783,10 +785,93 @@
   });
   eigeneFormular.elements.ordner.addEventListener('input', () => { if (erkannt) erkanntZeigen(); });
 
+  // ---------- ZIP-Datei einer HTML-App ----------
+
+  // Lädt eine ZIP-Datei hoch und meldet den Fortschritt (fetch kann das beim Hochladen nicht)
+  function zipHochladen(datei, fortschritt) {
+    return new Promise((fertig, fehler) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/zip/hochladen');
+      xhr.setRequestHeader('Content-Type', 'application/zip');
+      xhr.setRequestHeader('X-Zentrale', '1');
+      xhr.setRequestHeader('X-Dateiname', encodeURIComponent(datei.name));
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable && fortschritt) fortschritt(e.loaded / e.total); };
+      xhr.onload = () => {
+        if (xhr.status === 401) { location.reload(); return; }
+        let inhalt = {};
+        try { inhalt = JSON.parse(xhr.responseText); } catch (e) { /* leer lassen */ }
+        if (xhr.status === 200) fertig(inhalt);
+        else fehler(new Error(inhalt.fehler || 'Das Hochladen hat nicht geklappt.'));
+      };
+      xhr.onerror = () => fehler(new Error('Die Verbindung zur Zentrale ist abgebrochen.'));
+      xhr.send(datei);
+    });
+  }
+
+  let zipErkannt = null;
+  function zipErkanntZeigen(text, klasse) {
+    const box = $('e-zip-erkannt');
+    box.className = 'erkannt' + (klasse ? ' ' + klasse : '');
+    box.replaceChildren();
+    if (text) { box.append(el('strong', { text })); return; }
+    if (!zipErkannt) { box.classList.add('versteckt'); return; }
+    box.append(el('strong', { text: `✔ Erkannt: HTML-App (Startdatei ${eigeneFormular.elements.startdatei.value || zipErkannt.startdatei}, ${zipErkannt.dateien} Datei${zipErkannt.dateien === 1 ? '' : 'en'}, ${groesse(zipErkannt.groesse)})` }));
+    if (zipErkannt.hinweis) {
+      box.classList.add('warn');
+      box.append(el('p', { text: '⚠ ' + zipErkannt.hinweis }));
+    }
+    box.append(el('p', {}, 'Wird entpackt nach ', el('code', { text: zipErkannt.ordner }), '.'));
+  }
+  $('e-zip').addEventListener('change', async () => {
+    const datei = $('e-zip').files[0];
+    if (zipErkannt) vorschlaegeLeeren();
+    zipErkannt = null;
+    $('e-startdateien').replaceChildren();
+    artAnzeigen();
+    if (!datei) { zipErkanntZeigen(); return; }
+    zipErkanntZeigen(`Lade „${datei.name}“ hoch …`);
+    try {
+      zipErkannt = await zipHochladen(datei, (anteil) => zipErkanntZeigen(`Lade „${datei.name}“ hoch … ${Math.round(anteil * 100)} %`));
+    } catch (fehler) {
+      zipErkanntZeigen('Das hat nicht geklappt.', 'fehler');
+      $('e-zip-erkannt').append(el('p', { text: fehler.message }));
+      artAnzeigen();
+      return;
+    }
+    vorschlagen('name', zipErkannt.name);
+    vorschlagen('startdatei', zipErkannt.startdatei);
+    $('e-startdateien').replaceChildren(...zipErkannt.html.map((h) => el('option', { value: h })));
+    artAnzeigen();
+    zipErkanntZeigen();
+  });
+  eigeneFormular.elements.startdatei.addEventListener('input', () => { if (zipErkannt) zipErkanntZeigen(); });
+
+  function zipErsetzen(app) {
+    const wahl = el('input', { type: 'file', accept: '.zip,application/zip' });
+    wahl.addEventListener('change', async () => {
+      const datei = wahl.files[0];
+      if (!datei) return;
+      if (!confirm(`„${app.name}“ durch den Inhalt von „${datei.name}“ ersetzen? Name, Symbol und Sichtbarkeit bleiben.`)) return;
+      try {
+        toast(`Lade „${datei.name}“ hoch …`);
+        const info = await zipHochladen(datei, (anteil) => toast(`Lade „${datei.name}“ hoch … ${Math.round(anteil * 100)} %`));
+        toast('Entpacke …');
+        const ergebnis = await api(`/api/apps/${app.id}/zip`, { kennung: info.kennung });
+        toast(`${app.name} ersetzt (${ergebnis.dateien} Datei${ergebnis.dateien === 1 ? '' : 'en'}, Startdatei ${ergebnis.startdatei}).`);
+        laden();
+      } catch (fehler) { toast(fehler.message); }
+    });
+    wahl.click();
+  }
+
   async function oeffneEigene(app) {
     eigeneFormular.reset();
     eigeneFormular.elements.id.value = '';
+    eigeneFormular.elements.quelle.value = '';
     erkannt = null;
+    zipErkannt = null;
+    $('e-startdateien').replaceChildren();
+    zipErkanntZeigen();
     fehlgeschlagen = '';
     vorschlaege = {};
     delete $('e-mehr').dataset.geoeffnet;
@@ -794,7 +879,8 @@
     $('eigene-titel').textContent = 'App hinzufügen';
     // „Von GitHub“ gibt es nur beim Hinzufügen; eine vorhandene App bleibt, was sie ist
     $('art-github').classList.toggle('versteckt', Boolean(app));
-    $('eigene-dialog').querySelector('.arten').classList.toggle('vier', !app);
+    $('art-zip').classList.toggle('versteckt', Boolean(app));
+    $('eigene-dialog').querySelector('.arten').classList.toggle('fuenf', !app);
     if (app) {
       try {
         const daten = await api(`/api/apps/${app.id}/einstellungen`);
@@ -820,6 +906,18 @@
     meldung.classList.add('versteckt');
     const daten = Object.fromEntries(new FormData(eigeneFormular).entries());
     const github = daten.art === 'github';
+    const zip = daten.art === 'zip';
+    if (zip) {
+      if (!zipErkannt) {
+        meldung.textContent = 'Bitte zuerst eine ZIP-Datei auswählen und warten, bis sie hochgeladen ist.';
+        meldung.classList.remove('versteckt');
+        return;
+      }
+      daten.art = 'ordner';
+      daten.quelle = 'zip';
+      daten.zip = zipErkannt.kennung;
+      daten.ordner = '';
+    }
     if (github) {
       const gefunden = await githubPruefen(true);
       if (!gefunden) {
@@ -848,7 +946,9 @@
       $('eigene-dialog').close();
       toast(daten.id ? 'Gespeichert.'
         : github ? 'App hinzugefügt. Die Zentrale lädt sie jetzt herunter, den Fortschritt zeigt ihre Karte unten in der Liste.'
-          : 'App hinzugefügt. Sie steht unten in der Liste.');
+          : zip ? 'App hinzugefügt und entpackt. Sie steht unten in der Liste.'
+            : 'App hinzugefügt. Sie steht unten in der Liste.');
+      if (zip) { zipErkannt = null; $('e-zip').value = ''; }
       laden();
     } catch (fehler) {
       meldung.textContent = fehler.message;

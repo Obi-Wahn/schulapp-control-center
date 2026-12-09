@@ -150,14 +150,17 @@ Das Maus-Training hat keine Daten. Bei selbst ergänzten Apps weiß die Zentrale
 | --- | --- | --- |
 | 🐙 Von GitHub | Eine App aus einem öffentlichen GitHub-Repository | Nur den Link aus dem Browser, z. B. `https://github.com/Name/Projekt` |
 | 🔗 Link | Eine Website im Internet oder im Schulnetz | Link |
+| 📦 ZIP-Datei | Eine HTML-App als ZIP-Datei, z. B. vom Lehrer-PC auf den Pi | Nur die ZIP-Datei auswählen |
 | 📁 HTML-Ordner | Eine Web-App aus Dateien, die schon auf dem Rechner liegt (wie das Maus-Training) | Ordner und Startdatei |
 | ⚙️ Eigener Server | Ein Programm, das einen Webserver startet | Ordner, Startbefehl (z. B. `python server.py`), Port, Seite für die Klasse |
 
 **Von GitHub:** Die Zentrale schaut ins Repository und erkennt selbst, ob es eine HTML-App ist (`index.html`, auch in `docs/` o. ä.) oder ein Server (`package.json` mit `start`, `server.py`, `app.py` …). Name und Beschreibung übernimmt sie aus dem Repository. **Hinzufügen und installieren** lädt die App sofort in den Ordner `apps/` der Zentrale, den Fortschritt zeigt ihre Karte. Danach bringt **Aktualisieren** sie auf den neuesten Stand. Unter „Mehr Optionen“ lassen sich ein anderer Ordner, die Startdatei und der Admin-Bereich ändern. Braucht ein Server Pakete (`npm install`, `pip install -r requirements.txt`), weist der Dialog darauf hin.
 
+**ZIP-Datei:** Die Datei wird im Browser ausgewählt und zur Zentrale hochgeladen, auf dem Pi also ohne SSH oder USB-Stick. Die Zentrale prüft sie vorher (keine Pfade aus dem Ordner hinaus, keine Verknüpfungen, kein Passwortschutz, höchstens 2 GB) und entpackt sie in `apps/<id>`. Liegt alles in einem einzigen Oberordner, fällt diese Ebene weg. Die Startdatei erkennt sie wie bei GitHub (`index.html`, auch in `dist/`, `docs/` o. ä.). Steckt nur Quellcode darin, der erst gebaut werden muss, weist der Dialog darauf hin. **Neue ZIP-Datei hochladen** auf der Karte tauscht den Inhalt aus; Name, Symbol und Sichtbarkeit bleiben. Nur für HTML-Apps ohne eigenes Server-Programm.
+
 Dazu Name, Symbol (ein Emoji), eine kurze Beschreibung für die Kachel und auf Wunsch die Adresse des Admin-Bereichs (z. B. `/admin`). Auch bei HTML-Ordnern und eigenen Servern lässt sich ein GitHub-Repository eintragen. Dann gibt es **Aktualisieren** und, solange der Ordner noch fehlt, **Von GitHub installieren**.
 
-Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rechner bleibt dabei erhalten.
+Eigene Apps lassen sich bearbeiten und wieder entfernen. Der Ordner auf dem Rechner bleibt dabei erhalten, außer bei Apps aus einer ZIP-Datei: Deren Ordner in `apps/` hat die Zentrale selbst angelegt und entfernt ihn mit.
 
 HTML-Ordner liefert die Zentrale gepackt aus, und die Geräte behalten die Dateien: Beim nächsten Öffnen fragen sie nur kurz nach, ob es eine neue Fassung gibt. Auch große Apps (etwa eine HTML-Datei mit 13 MB) gehen so nur einmal je Version über das WLAN, gepackt meist mit gut der Hälfte der Größe.
 
