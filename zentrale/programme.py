@@ -195,6 +195,15 @@ def startbefehl(readme):
     return PLATZHALTER_PROGRAMM, False
 
 
+_PIN_SCHALTER = re.compile(r"(?<![\w-])(--?(?:pin|lehrer-?pin|passwort|lehrer-?passwort|password|admin-?password|kennwort))\b(?!-)", re.I)
+
+
+def pin_option(text):
+    """Option, mit der die App eine neue Lehrer-PIN bzw. ein Passwort setzt (z. B. „-pin“), sonst None."""
+    treffer = _PIN_SCHALTER.search(text or "")
+    return treffer.group(1) if treffer else None
+
+
 def _seite(text, woerter):
     for wort in woerter:
         if re.search(r"(?<![A-Za-zÄÖÜäöüß/])/" + re.escape(wort) + r"(?![\w/.-])", text, re.I):

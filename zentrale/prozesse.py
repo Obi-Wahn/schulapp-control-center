@@ -122,7 +122,15 @@ def pid_lebt(pid):
 # damit Sätze wie „Passwort gespeichert (nur als Hash)“ lesbar bleiben.
 VERDECKT = "••••••"
 _GEHEIM = r"(?:pass(?:wor[dt])?|kennwort|secret|geheim|token|api[_-]?key)"
+# Zugangsdaten, die eine App beim Start ausgibt, z. B. „Erster Start: Die PIN für die Lehrkraft
+# lautet 080356“ oder „Neue PIN für die Lehrkraft: 123456“. Die Zentrale merkt sich den Wert,
+# damit die Verwaltung ihn auf Klick zeigen kann (Knopf „Lehrer-PIN“).
+ZUGANG_ZEILE = re.compile(
+    r"(?im)^(?!\[Zentrale\])(.*?\b(?:pin|passwort|password|kennwort)\b[^:=\n]{0,40}?"
+    r"(?:[:=]|\blautet\b|\bist\b|\bis\b)\s*)([A-Za-z0-9]{4,32})(\s*)$")
+
 _MUSTER = [
+    ZUGANG_ZEILE,
     re.compile(r"(?im)^(.*?" + _GEHEIM + r"[\w-]*\s*[:=]\s*)(\S+)(\s*)$"),
     re.compile(r"(?i)([#?&]token=)[^\s&#]+"),
     re.compile(r"(?i)((?:^|\s)--?(?:passwor[dt]|password|token)[=\s]+)(\S+)"),
@@ -133,6 +141,12 @@ def verdecken(text):
     for muster in _MUSTER:
         text = muster.sub(lambda m: m.group(1) + VERDECKT + (m.group(3) if m.lastindex >= 3 else ""), text)
     return text
+
+
+def zugang_finden(text):
+    """Die zuletzt ausgegebene PIN bzw. das zuletzt ausgegebene Passwort, sonst None."""
+    treffer = ZUGANG_ZEILE.findall(text or "")
+    return treffer[-1][1] if treffer else None
 
 
 class _Uebernommen:
@@ -370,6 +384,14 @@ class Prozesse:
         """Die letzten Zeilen des Protokolls. Passwörter sind verdeckt, außer mit offen=True."""
         text = self._log_lesen(app_id, zeilen)
         return text if offen else verdecken(text)
+
+    def log_anfang(self, app_id, groesse=65536):
+        """Der Anfang des Protokolls (dort stehen PINs vom ersten Start)."""
+        try:
+            with open(self.log_pfad(app_id), encoding="utf-8", errors="replace") as datei:
+                return datei.read(groesse)
+        except OSError:
+            return ""
 
     def _log_lesen(self, app_id, zeilen):
         try:

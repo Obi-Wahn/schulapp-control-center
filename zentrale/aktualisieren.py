@@ -146,7 +146,8 @@ def _als_programm_erkennen(ergebnis, release, namen):
     system, prozessor = programme.dieser_rechner()
     ergebnis["name"] = programme.titel(readme, ergebnis["name"]) or ergebnis["name"]
     ergebnis.update(art="server", quelle="release", befehl=befehl, pfad=schueler or "/",
-                    admin=lehrkraft or "", version=release.get("tag_name") or "")
+                    admin=lehrkraft or "", version=release.get("tag_name") or "",
+                    pin_option=programme.pin_option(readme) or "")
     hinweise = []
     paket = programme.waehlen(release.get("assets"))
     if paket:
