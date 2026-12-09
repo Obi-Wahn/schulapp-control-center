@@ -487,18 +487,15 @@ class ReleaseProgrammTest(unittest.TestCase):
             self.assertNotIn(geheim, verdeckt)
         self.assertIn("-pin <neue PIN>", verdeckt)
 
-    def test_alte_gemerkte_pins_werden_geloescht(self):
+    def test_alte_pin_optionen_werden_geloescht(self):
         pfad = os.path.join(self.tmp, "z.json")
         with open(pfad, "w", encoding="utf-8") as d:
             json.dump({"apps": {"tafel": {"sichtbar": True, "lehrer_pin": "080356", "pin_option": "-pin"}},
                        "eigene_apps": [{"id": "tafel", "art": "server", "name": "Tafel", "pin_option": "-pin"}]}, d)
-        konfig.Konfig(pfad)
+        k = konfig.Konfig(pfad)
+        self.assertEqual(k.app_werte("tafel"), {"sichtbar": True, "lehrer_pin": "080356"})
         with open(pfad, encoding="utf-8") as d:
-            text = d.read()
-        self.assertNotIn("080356", text)
-        self.assertNotIn("pin_option", text)
-        self.assertIn('"sichtbar": true', text)
-
+            self.assertNotIn("pin_option", d.read())
 
 class PinZuruecksetzenTest(unittest.TestCase):
     """PIN einer App über ihre Befehle -pin-status/-neue-pin/-pin-stdin mit -json (z. B. DigiLernbühne)."""
@@ -563,14 +560,28 @@ if "-pin-stdin" in a:
         for falsch in ("123", "x" * 65, "12345\n678"):
             with self.subTest(pin=falsch), self.assertRaises(ValueError):
                 z.pin_setzen(app_id, {"art": "eigene", "pin": falsch})
-        # Die Zentrale merkt sich keine PIN
-        with open(os.path.join(self.tmp, "z.json"), encoding="utf-8") as d:
-            text = d.read()
-        self.assertNotIn("042137", text)
-        self.assertNotIn("Sonne-4711", text)
-        # Die Karte bekommt den Knopf
+        # Die Zentrale merkt sich die zuletzt gesetzte PIN und zeigt sie auf Klick
+        self.assertEqual(z.app_passwort(app_id), "Sonne-4711")
+        self.assertTrue(z.pin_info(app_id)["bekannt"])
         karte = next(a for a in z.uebersicht("pi")["apps"] if a["id"] == app_id)
-        self.assertIn("pin", karte)
+        self.assertTrue(karte["pin"])
+        # … aber nie im Protokoll
+        self.assertNotIn("Sonne-4711", z.prozesse.log_ende(app_id, offen=True))
+
+    def test_pin_vor_erstem_start(self):
+        z, app_id, ordner = self.app_anlegen()
+        with self.assertRaises(LookupError):
+            z.app_passwort(app_id)  # noch keine PIN
+        with mock.patch.object(z.prozesse, "starten") as starten:
+            z.starten(app_id)
+        starten.assert_called_once()
+        self.assertEqual(z.app_passwort(app_id), "042137")
+        self.assertTrue(os.path.exists(os.path.join(ordner, "meine-daten", "pin.txt")))
+        # Ist schon eine gesetzt, vergibt die Zentrale keine neue
+        z.konfig.app_setzen(app_id, lehrer_pin="Alt-1234")
+        with mock.patch.object(z.prozesse, "starten"):
+            z.starten(app_id)
+        self.assertEqual(z.app_passwort(app_id), "Alt-1234")
 
     def test_pin_nie_in_der_kommandozeile(self):
         z, app_id, _ = self.app_anlegen()
