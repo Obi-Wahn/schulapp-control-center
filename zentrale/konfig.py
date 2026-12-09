@@ -61,20 +61,18 @@ class Konfig:
                 daten["profile"] = [p for p in gelesen["profile"] if isinstance(p, dict) and p.get("id")]
             self.daten = daten
             geaendert = self._ports_umziehen(gelesen)
-            geaendert = self._keine_pins(daten) or geaendert
+            geaendert = self._alte_pin_optionen(daten) or geaendert
             if geaendert:
                 self.speichern()
 
     @staticmethod
-    def _keine_pins(daten):
-        """Eine Zwischenfassung merkte sich PINs von Apps. Die Zentrale speichert keine PINs mehr."""
+    def _alte_pin_optionen(daten):
+        """Eine Zwischenfassung merkte sich die PIN-Option („-pin“) je App; die wird nicht mehr gebraucht."""
         geaendert = False
         for werte in list(daten["apps"].values()) + daten["eigene_apps"]:
-            if isinstance(werte, dict):
-                for schluessel in ("lehrer_pin", "pin_option"):
-                    if schluessel in werte:
-                        del werte[schluessel]
-                        geaendert = True
+            if isinstance(werte, dict) and "pin_option" in werte:
+                del werte["pin_option"]
+                geaendert = True
         return geaendert
 
     def _ports_umziehen(self, gelesen):

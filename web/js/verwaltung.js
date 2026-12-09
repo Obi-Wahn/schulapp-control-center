@@ -127,10 +127,7 @@
       }));
     }
     if (app.installiert && app.hat_passwort) knoepfe.append(knopf('🔑 Lehrer-Passwort', oeffnePasswort));
-    if (app.installiert && app.pin) {
-      knoepfe.append(knopf(app.pin.gesetzt === false ? '🔑 PIN einrichten' : '🔑 PIN zurücksetzen', oeffnePin,
-        app.pin.gesetzt === false ? { klasse: 'klein haupt' } : undefined));
-    }
+    if (app.installiert && app.pin) knoepfe.append(knopf('🔑 Lehrer-PIN', oeffnePin));
     if (app.installiert && app.kann_aktualisieren) {
       const hatNeues = app.version && app.version.aktuell === false;
       knoepfe.append(knopf('⟳ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
@@ -626,8 +623,9 @@
   });
   $('passwort-dialog').addEventListener('close', () => { $('passwort-text').textContent = '••••••'; });
 
-  // ---------- Lehrkraft-PIN einer App (wird nie gespeichert) ----------
+  // ---------- Lehrkraft-PIN einer App (verdeckt bis zum Klick) ----------
 
+  const VERDECKT = '••••••';
   let pinApp = null;
   let pinInfo = null;
   let pinBestaetigt = false;
@@ -647,15 +645,21 @@
     $('pin-los').textContent = pinBestaetigt ? 'Wirklich? Die alte PIN gilt dann nicht mehr'
       : einrichten ? 'PIN einrichten' : 'PIN zurücksetzen';
   }
+  function pinVerdecken() { $('pin-text').textContent = VERDECKT; $('pin-zeigen').textContent = 'Zeigen'; }
+  function pinWahlZeigen(an) {
+    $('pin-wahl').classList.toggle('versteckt', !an);
+    $('pin-los').classList.toggle('versteckt', !an);
+    $('pin-neu').classList.toggle('versteckt', an);
+    $('pin-neustart-zeile').classList.toggle('versteckt', !an || !pinInfo.laeuft || pinInfo.pin_set === false);
+    pinBestaetigt = false; pinKnopf();
+  }
   async function oeffnePin(app) {
     pinApp = app; pinInfo = null; pinBestaetigt = false;
-    const f = $('pin-formular');
-    f.reset();
-    $('pin-titel').textContent = `PIN: ${app.name}`;
+    $('pin-formular').reset();
+    $('pin-titel').textContent = `Lehrer-PIN: ${app.name}`;
     $('pin-pruefe').classList.remove('versteckt');
-    for (const id of ['pin-wahl', 'pin-ergebnis', 'pin-los']) $(id).classList.add('versteckt');
-    $('pin-schliessen').textContent = 'Abbrechen';
-    $('pin-text').textContent = '';
+    for (const id of ['pin-anzeige', 'pin-wahl', 'pin-los', 'pin-neu', 'pin-zeigen']) $(id).classList.add('versteckt');
+    pinVerdecken();
     pinMeldung('');
     pinArtAnzeigen();
     $('pin-dialog').showModal();
@@ -663,17 +667,33 @@
       pinInfo = await api(`/api/apps/${app.id}/pin`);
     } catch (e) { $('pin-pruefe').classList.add('versteckt'); pinMeldung(e.message); return; }
     $('pin-pruefe').classList.add('versteckt');
+    if (pinInfo.bekannt) {
+      $('pin-anzeige').classList.remove('versteckt');
+      $('pin-zeigen').classList.remove('versteckt');
+    }
     if (pinInfo.faehig !== 'json') {
       pinMeldung(pinInfo.hinweis || 'Diese App bietet keinen Weg, die PIN über die Zentrale zu setzen.', 'warn');
       return;
     }
     if (pinInfo.fehler) pinMeldung(pinInfo.fehler);
-    $('pin-titel').textContent = `${pinInfo.pin_set === false ? 'PIN einrichten' : 'PIN zurücksetzen'}: ${app.name}`;
-    $('pin-wahl').classList.remove('versteckt');
-    $('pin-los').classList.remove('versteckt');
-    $('pin-neustart-zeile').classList.toggle('versteckt', !pinInfo.laeuft || pinInfo.pin_set === false);
-    pinKnopf();
+    if (pinInfo.pin_set === false) {
+      pinMeldung('Noch keine PIN. Beim ersten Start vergibt die Zentrale selbst eine, oder hier jetzt eine einrichten.', 'info');
+      pinWahlZeigen(true);
+    } else if (!pinInfo.bekannt) {
+      pinMeldung('Die Zentrale kennt die PIN nicht, weil sie außerhalb der Zentrale gesetzt wurde. Mit „PIN zurücksetzen“ eine neue vergeben, die sich die Zentrale merkt.', 'info');
+      pinWahlZeigen(false);
+    } else {
+      pinWahlZeigen(false);
+    }
   }
+  $('pin-zeigen').addEventListener('click', async () => {
+    if ($('pin-zeigen').textContent === 'Verbergen') { pinVerdecken(); return; }
+    try {
+      const daten = await api(`/api/apps/${pinApp.id}/passwort`);
+      $('pin-text').textContent = daten.passwort; $('pin-zeigen').textContent = 'Verbergen';
+    } catch (e) { pinMeldung(e.message); }
+  });
+  $('pin-neu').addEventListener('click', () => { pinMeldung(''); pinWahlZeigen(true); });
   $('pin-formular').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = $('pin-formular');
@@ -689,17 +709,13 @@
     try {
       const antwort = await api(`/api/apps/${pinApp.id}/pin`, daten);
       $('pin-1').value = ''; $('pin-2').value = '';
-      $('pin-wahl').classList.add('versteckt');
-      $('pin-los').classList.add('versteckt');
-      $('pin-schliessen').textContent = 'Fertig';
+      pinInfo.pin_set = true; pinInfo.bekannt = true;
+      pinWahlZeigen(false);
+      $('pin-anzeige').classList.remove('versteckt');
+      $('pin-zeigen').classList.remove('versteckt');
+      $('pin-text').textContent = antwort.pin; $('pin-zeigen').textContent = 'Verbergen';
       const zusatz = antwort.neu_gestartet ? ' Die App wurde neu gestartet.' : '';
-      if (antwort.pin) {
-        $('pin-text').textContent = antwort.pin;
-        $('pin-ergebnis').classList.remove('versteckt');
-        pinMeldung(`Neue PIN gesetzt. Die alte gilt nicht mehr.${zusatz}`, 'gut');
-      } else {
-        pinMeldung(`Die eigene PIN ist gesetzt. Die alte gilt nicht mehr.${zusatz}`, 'gut');
-      }
+      pinMeldung(`Neue PIN gesetzt. Die alte gilt nicht mehr. Die Zentrale merkt sie sich, sie steht jederzeit hier.${zusatz}`, 'gut');
       laden();
     } catch (fehler) {
       pinMeldung(fehler.message);
@@ -708,8 +724,7 @@
       $('pin-los').disabled = false;
     }
   });
-  // Die PIN nicht länger als nötig auf der Seite lassen
-  $('pin-dialog').addEventListener('close', () => { $('pin-text').textContent = ''; $('pin-1').value = ''; $('pin-2').value = ''; });
+  $('pin-dialog').addEventListener('close', () => { pinVerdecken(); $('pin-1').value = ''; $('pin-2').value = ''; });
 
   // ---------- Eigene Apps ----------
 

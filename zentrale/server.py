@@ -83,7 +83,6 @@ class Zentrale:
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
         self._zustand = None  # (Zeit, Messwerte): mehrere offene Verwaltungen messen nicht doppelt
-        self.pin_status = {}  # App -> (Zeit, PIN gesetzt?, wird gerade gefragt) für die Karte, nur im Speicher
         self.ports_umziehen()
 
     def ports_umziehen(self):
@@ -194,8 +193,7 @@ class Zentrale:
                 "zip": bool(app.get("zip")),
             }
             if installiert and app.get("eigene") and app.get("release"):
-                # Knopf „PIN einrichten“ bzw. „PIN zurücksetzen“
-                eintrag["pin"] = {"gesetzt": self.pin_status_im_hintergrund(app)}
+                eintrag["pin"] = True  # Knopf „Lehrer-PIN“
             if installiert:
                 eintrag["url_schueler"] = self.adresse(app, host)
                 eintrag["url_lehrkraft"] = self.adresse(app, host, "lehrkraft")
@@ -265,6 +263,7 @@ class Zentrale:
 
     def starten(self, app_id):
         app = self.app(app_id)
+        self._pin_vor_erstem_start(app)
         self.prozesse.starten(app, self.ordner(app), self.konfig)
 
     def stoppen(self, app_id):
@@ -655,8 +654,14 @@ class Zentrale:
         return self.prozesse.alle_stoppen()
 
     def app_passwort(self, app_id):
-        """Das Passwort, das die App selbst gespeichert hat (z. B. Lehrer-Passwort der NetzWerkstatt)."""
+        """Das Passwort, das die App selbst gespeichert hat (z. B. Lehrer-Passwort der NetzWerkstatt),
+        bzw. die PIN, die die Zentrale für ein Programm aus einem Release gesetzt hat."""
         app = self.app(app_id)
+        if app.get("eigene") and app.get("release"):
+            pin = self.konfig.app_werte(app_id).get("lehrer_pin")
+            if not pin:
+                raise LookupError("Die Zentrale kennt die PIN nicht. Mit „PIN zurücksetzen“ eine neue vergeben.")
+            return pin
         ort = app.get("passwort_datei")
         ordner = self.ordner(app)
         if not ort or not ordner:
@@ -672,8 +677,9 @@ class Zentrale:
 
     # ---------- Lehrkraft-PIN selbst ergänzter Server-Programme ----------
     #
-    # Siehe zentrale/pin.py. Die Zentrale merkt sich keine PIN: Eine Zufalls-PIN zeigt
-    # die Verwaltung genau einmal, eine eigene PIN geht nur über stdin an die App.
+    # Siehe zentrale/pin.py. Jede PIN, die die Zentrale setzt, merkt sie sich in ihren
+    # Einstellungen (wie das Passwort der Verwaltung), damit die Verwaltung sie auf Klick
+    # zeigen kann. Ins Protokoll kommt sie nie; eine eigene PIN geht nur über stdin an die App.
 
     def _pin_programm(self, app):
         """(Programm, Ordner, Datenordner-Argumente) einer App aus einem Release, sonst None."""
@@ -690,33 +696,29 @@ class Zentrale:
             befehl = []
         return programm, ordner, pin_modul.daten_argumente(befehl)
 
-    def _pin_status_merken(self, app_id, gesetzt):
-        with self.sperre:
-            self.pin_status[app_id] = (time.time(), gesetzt, False)
+    def _pin_vor_erstem_start(self, app):
+        """Ohne PIN vergibt sonst die App beim Start selbst eine und schreibt sie in ihre Ausgabe.
 
-    def pin_status_im_hintergrund(self, app):
-        """Für die Karte: Ist eine PIN gesetzt? Fragt die App höchstens alle 30 s, ohne die Seite aufzuhalten."""
-        app_id = app["id"]
-        with self.sperre:
-            zeit, gesetzt, fragt = self.pin_status.get(app_id, (0, None, False))
-            if fragt or time.time() - zeit < 30:
-                return gesetzt
-            self.pin_status[app_id] = (zeit, gesetzt, True)
-
-        def fragen():
-            try:
-                self.pin_info(app_id)
-            except (LookupError, ValueError, OSError):
-                self._pin_status_merken(app_id, gesetzt)
-
-        threading.Thread(target=fragen, daemon=True).start()
-        return gesetzt
+        Kennt das Programm die PIN-Befehle, setzt die Zentrale vorher eine Zufalls-PIN und merkt
+        sie sich. Klappt das nicht, startet die App trotzdem wie bisher.
+        """
+        teile = self._pin_programm(app)
+        if not teile or self.prozesse.laeuft(app["id"]):
+            return
+        programm, ordner, daten = teile
+        try:
+            if pin_modul.faehigkeit(programm) != "json" or pin_modul.status(programm, ordner, daten):
+                return
+            self.konfig.app_setzen(app["id"], lehrer_pin=pin_modul.zufall(programm, ordner, daten))
+        except pin_modul.PinFehler:
+            pass
 
     def pin_info(self, app_id):
         """{faehig: "json" | "alt" | None, pin_set: True/False/None, laeuft}"""
         app = self.app(app_id)
         teile = self._pin_programm(app)
-        info = {"faehig": None, "pin_set": None, "laeuft": self.prozesse.laeuft(app_id)}
+        info = {"faehig": None, "pin_set": None, "laeuft": self.prozesse.laeuft(app_id),
+                "bekannt": bool(self.konfig.app_werte(app_id).get("lehrer_pin"))}
         if not teile:
             return info
         programm, ordner, daten = teile
@@ -728,7 +730,6 @@ class Zentrale:
                 info["fehler"] = str(fehler)
         if info["faehig"] == "alt":
             info["hinweis"] = pin_modul.VERALTET
-        self._pin_status_merken(app_id, info["pin_set"])
         return info
 
     def pin_setzen(self, app_id, daten):
@@ -742,13 +743,14 @@ class Zentrale:
             raise ValueError(pin_modul.VERALTET)
         art = daten.get("art")
         if art == "zufall":
-            ergebnis = {"pin": pin_modul.zufall(programm, ordner, daten_arg)}
+            neu = pin_modul.zufall(programm, ordner, daten_arg)
         elif art == "eigene":
-            pin_modul.eigene(programm, ordner, daten_arg, daten.get("pin"))
-            ergebnis = {}
+            neu = pin_modul.pruefen(daten.get("pin"))
+            pin_modul.eigene(programm, ordner, daten_arg, neu)
         else:
             raise ValueError("Bitte „Zufällige PIN“ oder „Eigene PIN“ wählen.")
-        self._pin_status_merken(app_id, True)
+        self.konfig.app_setzen(app_id, lehrer_pin=neu)
+        ergebnis = {"pin": neu}
         if daten.get("neu_starten") and self.prozesse.laeuft(app_id):
             self.neustarten(app_id)
             ergebnis["neu_gestartet"] = True

@@ -359,7 +359,6 @@ details.mehr.ohne-titel { margin-top: 0; }
 .knopf.admin { border-color: var(--akzent); color: var(--akzent); }
 
 code.passwort { font-size: 1.4rem; letter-spacing: .05em; padding: .2em .5em; border-radius: 8px; background: var(--akzent-hell); }
-code.pin-gross { display: inline-block; font-size: 2.6rem; letter-spacing: .12em; padding: .25em .6em; }
 
 /* Sicherung: Auswahl der Teile mit Häkchen */
 dialog h3 { font-size: 1.05rem; margin: 1.3em 0 .4em; }

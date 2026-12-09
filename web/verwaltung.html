@@ -110,12 +110,15 @@
   </div>
 </dialog>
 
-<!-- Lehrkraft-PIN einer App einrichten oder zurücksetzen -->
+<!-- Lehrkraft-PIN einer App: verdeckt zeigen, einrichten oder zurücksetzen -->
 <dialog id="pin-dialog">
   <form id="pin-formular">
-    <h2 id="pin-titel">PIN zurücksetzen</h2>
-    <p class="hilfe">Mit dieser PIN meldet sich die Lehrkraft in der App an. Die Zentrale speichert sie nicht.</p>
+    <h2 id="pin-titel">Lehrer-PIN</h2>
+    <p class="hilfe">Zum Anmelden in der Lehrkraft-Ansicht der App, auch an anderen Geräten. Am Beamer besser nicht aufdecken.</p>
     <div id="pin-pruefe" class="meldung info">Frage die App …</div>
+    <div id="pin-anzeige" class="versteckt">
+      <p><code class="passwort" id="pin-text">••••••</code></p>
+    </div>
     <div id="pin-wahl" class="versteckt">
       <label class="schalter"><input type="radio" name="art" value="zufall" checked> Zufällige PIN erzeugen (sechsstellig)</label>
       <label class="schalter"><input type="radio" name="art" value="eigene"> Eigene PIN eingeben</label>
@@ -125,14 +128,12 @@
       </div>
       <label class="schalter versteckt" id="pin-neustart-zeile"><input type="checkbox" id="pin-neustart"> Danach die App neu starten (trennt offene Lehrkraft-Seiten, falls die alte PIN bekannt geworden ist)</label>
     </div>
-    <div id="pin-ergebnis" class="versteckt">
-      <p><code class="passwort pin-gross" id="pin-text"></code></p>
-      <p class="meldung warn">Bitte jetzt notieren. Die Zentrale zeigt diese PIN nur dieses eine Mal.</p>
-    </div>
     <div id="pin-meldung" class="meldung versteckt" role="alert"></div>
     <div class="dialog-knoepfe">
-      <button type="button" data-schliessen id="pin-schliessen">Abbrechen</button>
-      <button type="submit" class="haupt" id="pin-los">PIN zurücksetzen</button>
+      <button type="button" id="pin-neu" class="versteckt">PIN zurücksetzen …</button>
+      <button type="button" id="pin-zeigen" class="versteckt">Zeigen</button>
+      <button type="submit" class="haupt versteckt" id="pin-los">PIN zurücksetzen</button>
+      <button type="button" data-schliessen id="pin-schliessen">Schließen</button>
     </div>
   </form>
 </dialog>
