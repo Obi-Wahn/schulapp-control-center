@@ -17,7 +17,8 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, sicherung, system
+from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, sicherung, system,
+               zip_apps)
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -68,6 +69,7 @@ class Zentrale:
         self.apps_ordner = os.path.join(basis, "apps")
         self.sicherungen_ordner = os.path.join(basis, "sicherungen")
         self.hochgeladen = {}  # Kennung -> hochgeladene Sicherung, bis sie eingespielt ist
+        self.zip_hochgeladen = {}  # Kennung -> (Pfad, Zeit): hochgeladene ZIP-Datei einer HTML-App
         self.suchorte = suchorte if suchorte is not None else [self.apps_ordner, os.path.dirname(basis)]
         self.versionen = {}
         self.auftraege = {}
@@ -188,6 +190,7 @@ class Zentrale:
                 "hat_einstellungen": bool(app.get("felder")) or app["eigene"],
                 "hat_passwort": bool(app.get("passwort_datei")),
                 "kann_aktualisieren": bool(app.get("repo") and app.get("update")),
+                "zip": bool(app.get("zip")),
             }
             if installiert:
                 eintrag["url_schueler"] = self.adresse(app, host)
@@ -477,6 +480,12 @@ class Zentrale:
 
     def eigene_app_speichern(self, daten):
         neu = not daten.get("id")
+        zip_pfad = None
+        if daten.get("zip"):
+            if not neu or daten.get("art") != "ordner":
+                raise ValueError("Eine ZIP-Datei geht nur beim Hinzufügen einer HTML-App.")
+            zip_pfad = self._zip_holen(daten["zip"])
+            daten = dict(daten, quelle="zip", ordner="", repo="")
         app_id = self.konfig.eigene_app_speichern(daten)
         eintrag = next(a for a in self.konfig.daten["eigene_apps"] if a["id"] == app_id)
         if eintrag.get("art") != "link" and not eintrag.get("ordner"):
@@ -486,6 +495,13 @@ class Zentrale:
                 self.konfig.speichern()
         if neu:
             self.konfig.app_setzen(app_id, sichtbar=True)
+        if zip_pfad:
+            try:
+                zip_apps.entpacken(zip_pfad, eintrag["ordner"])
+            except (ValueError, OSError) as fehler:
+                self.konfig.eigene_app_entfernen(app_id)
+                raise ValueError(f"Entpacken nicht möglich: {fehler}") from None
+            self._zip_wegwerfen(daten["zip"])
         if daten.get("installieren") and eintrag.get("repo"):
             try:
                 self.installieren(app_id)
@@ -513,7 +529,95 @@ class Zentrale:
 
     def eigene_app_entfernen(self, app_id):
         self.prozesse.stoppen(app_id)
+        ordner = self._zip_ordner(self.app(app_id)) if self.konfig.app(app_id) else None
         self.konfig.eigene_app_entfernen(app_id)
+        if ordner and os.path.isdir(ordner):
+            shutil.rmtree(ordner, ignore_errors=True)
+
+    # ---------- HTML-Apps aus ZIP-Dateien ----------
+
+    def _zip_ordner(self, app):
+        """Der Ordner, den die Zentrale für eine ZIP-App selbst angelegt hat, sonst None.
+
+        Nur genau apps/<id>: Einen Ordner, den jemand von Hand eingetragen hat, löscht
+        oder ersetzt die Zentrale nie.
+        """
+        if not app.get("zip") or not app.get("ordner_fest"):
+            return None
+        eigener = os.path.join(self.apps_ordner, app["id"])
+        ordner = einstellungen.pfad_bereinigen(app["ordner_fest"])
+        if os.path.normcase(os.path.abspath(ordner)) != os.path.normcase(os.path.abspath(eigener)):
+            return None
+        return eigener
+
+    def _zip_holen(self, kennung):
+        eintrag = self.zip_hochgeladen.get(str(kennung or ""))
+        if not eintrag or not os.path.isfile(eintrag[0]):
+            raise ValueError("Die hochgeladene ZIP-Datei ist nicht mehr da. Bitte noch einmal auswählen.")
+        return eintrag[0]
+
+    def _zip_wegwerfen(self, kennung):
+        eintrag = self.zip_hochgeladen.pop(str(kennung or ""), None)
+        if eintrag:
+            try:
+                os.unlink(eintrag[0])
+            except OSError:
+                pass
+
+    def zip_hochladen(self, quelle, laenge, dateiname=""):
+        """Nimmt die ZIP-Datei einer HTML-App an und sagt, was drin ist."""
+        if laenge <= 0:
+            raise ValueError("Bitte eine ZIP-Datei auswählen.")
+        if laenge > zip_apps.MAX_HOCHLADEN:
+            raise ValueError("Die ZIP-Datei ist zu groß (mehr als 2 GB).")
+        os.makedirs(self.sicherungen_ordner, exist_ok=True)
+        if shutil.disk_usage(self.sicherungen_ordner).free < laenge * 3:
+            raise ValueError("Auf diesem Rechner ist nicht genug Platz frei für diese ZIP-Datei.")
+        self._alte_uploads_entfernen()
+        fd, pfad = tempfile.mkstemp(prefix=".tmp-zip-app-", suffix=".zip", dir=self.sicherungen_ordner)
+        try:
+            with os.fdopen(fd, "wb") as aus:
+                rest = laenge
+                while rest > 0:
+                    stueck = quelle.read(min(rest, 1024 * 1024))
+                    if not stueck:
+                        raise ValueError("Das Hochladen wurde abgebrochen.")
+                    aus.write(stueck)
+                    rest -= len(stueck)
+            ergebnis = zip_apps.pruefen(pfad)
+        except BaseException:
+            os.unlink(pfad)
+            raise
+        kennung = secrets.token_urlsafe(16)
+        self.zip_hochgeladen[kennung] = (pfad, time.time())
+        name = os.path.splitext(os.path.basename(str(dateiname or "").replace("\\", "/")))[0]
+        name = re.sub(r"[-_]+", " ", name).strip()[:60] or "Neue App"
+        ergebnis.update(kennung=kennung, name=name,
+                        id=konfig_modul.freie_id(name, {a["id"] for a in self.konfig.alle_apps()}))
+        ergebnis["ordner"] = os.path.join(self.apps_ordner, ergebnis["id"])
+        return ergebnis
+
+    def zip_ersetzen(self, app_id, kennung):
+        """„Neue ZIP-Datei hochladen“ auf der Karte: Inhalt austauschen, Einstellungen behalten."""
+        app = self.app(app_id)
+        ordner = self._zip_ordner(app)
+        if not ordner:
+            raise ValueError("Nur Apps, die aus einer ZIP-Datei angelegt wurden, lassen sich so ersetzen.")
+        pfad = self._zip_holen(kennung)
+        inhalt = zip_apps.pruefen(pfad)
+        with self.sperre:
+            try:
+                zip_apps.ersetzen(pfad, ordner)
+            except OSError as fehler:
+                raise ValueError(f"Ersetzen nicht möglich: {fehler}") from None
+        self._zip_wegwerfen(kennung)
+        # Gibt es die bisherige Startdatei nicht mehr, gilt die neu erkannte
+        start = app.get("startseite") or "index.html"
+        if not os.path.isfile(os.path.join(ordner, *start.split("/"))):
+            eintrag = dict(app["eintrag"], startdatei=inhalt["startdatei"])
+            self.konfig.eigene_app_speichern(eintrag)
+            start = inhalt["startdatei"]
+        return {"startdatei": start, "dateien": inhalt["dateien"]}
 
     def zentrale_speichern(self, daten):
         werte = {}
@@ -618,13 +722,14 @@ class Zentrale:
         return pfad
 
     def _alte_uploads_entfernen(self):
-        for kennung, (pfad, zeit) in list(self.hochgeladen.items()):
-            if time.time() - zeit > 3600:
-                self.hochgeladen.pop(kennung, None)
-                try:
-                    os.unlink(pfad)
-                except OSError:
-                    pass
+        for ablage in (self.hochgeladen, self.zip_hochgeladen):
+            for kennung, (pfad, zeit) in list(ablage.items()):
+                if time.time() - zeit > 3600:
+                    ablage.pop(kennung, None)
+                    try:
+                        os.unlink(pfad)
+                    except OSError:
+                        pass
 
     def sicherung_hochladen(self, quelle, laenge):
         """Nimmt eine hochgeladene Sicherung an und sagt, was drin ist."""
@@ -1021,6 +1126,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             return self.fehler(403, "Die Verwaltung geht nur am Lehrer-PC.")
         if pfad == "/api/sicherung/hochladen":
             return self.sicherung_annehmen()
+        if pfad == "/api/zip/hochladen":
+            return self.sicherung_annehmen(zip_app=True)
         try:
             daten = self.koerper()
         except ValueError:
@@ -1086,6 +1193,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     z.einstellungen_speichern(app_id, daten)
                 elif aktion == "entfernen":
                     z.eigene_app_entfernen(app_id)
+                elif aktion == "zip":
+                    return self.senden(200, z.zip_ersetzen(app_id, daten.get("kennung")))
                 else:
                     return self.fehler(404, "Unbekannte Aktion.")
                 return self.senden(200, {"ok": True})
@@ -1096,8 +1205,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         return self.fehler(404, "Nicht gefunden.")
 
 
-    def sicherung_annehmen(self):
-        """Hochgeladene Sicherung: Der Körper ist die ZIP-Datei selbst."""
+    def sicherung_annehmen(self, zip_app=False):
+        """Hochgeladene Sicherung oder ZIP-Datei einer HTML-App: Der Körper ist die ZIP-Datei selbst."""
         try:
             laenge = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -1106,6 +1215,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return self.fehler(401, "Bitte anmelden.")
         try:
+            if zip_app:
+                name = urllib.parse.unquote(self.headers.get("X-Dateiname") or "")
+                return self.senden(200, self.zentrale.zip_hochladen(self.rfile, laenge, name))
             return self.senden(200, self.zentrale.sicherung_hochladen(self.rfile, laenge))
         except ValueError as fehler:
             self.close_connection = True

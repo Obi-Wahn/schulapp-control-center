@@ -313,6 +313,8 @@ dialog.breit { width: min(860px, calc(100vw - 32px)); }
 /* App hinzufügen: „Von GitHub“ */
 #eigene-dialog { width: min(700px, calc(100vw - 32px)); }
 .arten.vier { grid-template-columns: repeat(4, 1fr); }
+.arten.fuenf { grid-template-columns: repeat(5, 1fr); }
+#eigene-dialog:has(.arten.fuenf) { width: min(860px, calc(100vw - 32px)); }
 .reihe { display: flex; gap: 8px; align-items: stretch; }
 .reihe input { flex: 1; min-width: 0; }
 .erkannt { border: 1px solid var(--akzent); background: var(--akzent-hell); border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
@@ -327,7 +329,7 @@ details.mehr { margin-top: 14px; }
 details.mehr > summary { cursor: pointer; color: var(--text-leise); }
 details.mehr.ohne-titel > summary { display: none; }
 details.mehr.ohne-titel { margin-top: 0; }
-@media (max-width: 760px) { .arten.vier { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { .arten.vier, .arten.fuenf { grid-template-columns: 1fr 1fr; } }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);

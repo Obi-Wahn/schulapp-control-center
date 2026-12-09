@@ -260,8 +260,12 @@ def eigene_app_pruefen(eintrag):
         return sauber
     repo = repo_aus_text(_text(eintrag, "repo", laenge=300))
     sauber["repo"] = repo
-    # Ohne Ordner, aber mit Repository: Die Zentrale legt die App selbst in ihren Ordner „apps“
-    ordner = _text(eintrag, "ordner", pflicht=not repo, laenge=500)
+    # Aus einer hochgeladenen ZIP-Datei (nur HTML-Apps): Die Zentrale verwaltet den Ordner selbst
+    zip_app = art == "ordner" and eintrag.get("quelle") == "zip"
+    if zip_app:
+        sauber["quelle"] = "zip"
+    # Ohne Ordner, aber mit Repository oder ZIP-Datei: Die Zentrale legt die App in ihren Ordner „apps“
+    ordner = _text(eintrag, "ordner", pflicht=not (repo or zip_app), laenge=500)
     sauber["ordner"] = einstellungen.pfad_bereinigen(ordner) if ordner else ""
     if art == "ordner":
         startdatei = _text(eintrag, "startdatei", laenge=200) or "index.html"
@@ -306,7 +310,7 @@ def eigene_app_beschreibung(eintrag):
         app.update(art="link", url=eintrag.get("url", ""), update=None)
     elif art == "ordner":
         app.update(art="statisch", startseite=eintrag.get("startdatei") or "index.html",
-                   ordner_fest=eintrag.get("ordner"))
+                   ordner_fest=eintrag.get("ordner"), zip=eintrag.get("quelle") == "zip")
     else:
         app.update(art="server", befehl="eigener", befehlszeile=eintrag.get("befehl", ""),
                    argumente=[], port=("fest", eintrag.get("port")),
