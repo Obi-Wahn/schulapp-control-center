@@ -4,7 +4,8 @@ Zwei Wege, je nachdem, wie die App auf den Rechner kam:
 
 - Mit git geholt (Ordner .git vorhanden): „git pull --ff-only“.
 - Als ZIP oder Paket: Die Zentrale lädt den neuesten Stand von GitHub
-  (Hauptzweig, Release oder Release-Paket der NetzWerkstatt) und kopiert die
+  (Hauptzweig, Release, Release-Paket der NetzWerkstatt oder das passende
+  Programm aus dem Release einer selbst ergänzten Server-App) und kopiert die
   Dateien in den Ordner. Dabei gilt:
     * Daten- und Einstellungsdateien der App (siehe „geschuetzt“ im Katalog)
       werden nie überschrieben.
@@ -28,7 +29,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from . import dateien
+from . import dateien, programme
 
 API = "https://api.github.com"
 STAND_DATEI = ".zentrale-stand.json"
@@ -118,11 +119,57 @@ SERVER_DATEIEN = (("server.py", "python server.py"), ("app.py", "python app.py")
 HTML_ORDNER = ("docs", "public", "dist", "www", "web")
 
 
+def _release_holen(repo):
+    """Das neueste Release oder None, wenn es keins gibt."""
+    try:
+        return _holen(f"{API}/repos/{repo}/releases/latest")
+    except _NichtGefunden:
+        return None
+
+
+def _readme_holen(namen):
+    for name in sorted(namen):
+        eintrag = namen[name]
+        if name.startswith("readme") and eintrag.get("type") == "file" and eintrag.get("download_url"):
+            try:
+                return _holen(eintrag["download_url"], roh=True).decode("utf-8", "replace")
+            except UpdateFehler:
+                return ""
+    return ""
+
+
+def _als_programm_erkennen(ergebnis, release, namen):
+    """Server-Programm aus dem Release, z. B. eine Go-App als einzelne Datei je System."""
+    readme = _readme_holen(namen)
+    befehl, port_erkannt = programme.startbefehl(readme)
+    schueler, lehrkraft = programme.seiten(readme)
+    system, prozessor = programme.dieser_rechner()
+    ergebnis["name"] = programme.titel(readme, ergebnis["name"]) or ergebnis["name"]
+    ergebnis.update(art="server", quelle="release", befehl=befehl, pfad=schueler or "/",
+                    admin=lehrkraft or "", version=release.get("tag_name") or "")
+    hinweise = []
+    paket = programme.waehlen(release.get("assets"))
+    if paket:
+        ergebnis["programm"] = paket["name"]
+        ergebnis["groesse_kb"] = (paket.get("size") or 0) // 1024
+    else:
+        hinweise.append(f"Im neuesten Release ({release.get('tag_name')}) ist kein Programm für diesen "
+                        f"Rechner ({programme.SYSTEM_NAMEN[system]}, {prozessor}) dabei.")
+    if not port_erkannt:
+        hinweise.append("Wie das Programm seinen Port bekommt, steht nicht im README. Die Zentrale übergibt "
+                        "ihn als Umgebungsvariable PORT. Hat die App dafür eine Option, bitte im Startbefehl "
+                        "ergänzen, z. B. „{programm} --port {port}“.")
+    if hinweise:
+        ergebnis["hinweis"] = " ".join(hinweise)
+    return ergebnis
+
+
 def repo_erkennen(repo):
     """Schaut in ein öffentliches GitHub-Repository und schlägt vor, wie die App eingebunden wird.
 
     Ergebnis: repo, name, beschreibung, groesse_kb und
     art = "ordner" (mit startdatei), "server" (mit befehl) oder None (nicht erkannt).
+    Bei Programmen aus dem Release zusätzlich quelle="release", programm, pfad und admin.
     """
     info = _repo_holen(repo)
     repo = info.get("full_name") or repo
@@ -137,6 +184,10 @@ def repo_erkennen(repo):
     inhalt = _repo_holen(repo, f"/contents/?ref={zweig}")
     namen = {e["name"].lower(): e for e in inhalt if isinstance(e, dict)}
     dateinamen = {n for n, e in namen.items() if e.get("type") == "file"}
+    # Fertige Programme je Betriebssystem im Release (Go, Rust …): Die braucht kein Node oder Python
+    release = _release_holen(repo)
+    if release and programme.hat_programme(release.get("assets")):
+        return _als_programm_erkennen(ergebnis, release, namen)
     if "package.json" in dateinamen:
         try:
             paket = json.loads(_holen(namen["package.json"]["download_url"], roh=True))
@@ -191,6 +242,14 @@ def neuester_stand(app, frisch=False):
         release = _repo_holen(repo, "/releases/latest")
         stand = {"version": release["tag_name"], "datum": (release.get("published_at") or "")[:10],
                  "download": release["zipball_url"]}
+        if app["update"] == "release_programm":
+            paket = programme.waehlen(release.get("assets"))
+            if not paket:
+                system, prozessor = programme.dieser_rechner()
+                raise UpdateFehler(f"Im neuesten Release ({release['tag_name']}) ist kein Programm für "
+                                   f"diesen Rechner ({programme.SYSTEM_NAMEN[system]}, {prozessor}) dabei.")
+            stand["download"] = paket["browser_download_url"]
+            stand["paket"] = paket["name"]
         if app["update"] == "release_paket":
             name = app["release_paket"]()
             passend = [a for a in release.get("assets", []) if a["name"] == name]
@@ -367,6 +426,56 @@ def einspielen(quelle, ziel, geschuetzt):
     return anzahl
 
 
+def _ist_archiv(name, daten):
+    return programme.ist_archiv(name) or daten[:2] == b"PK" or daten[:2] == b"\x1f\x8b"
+
+
+def _programm_einspielen(app, paket, daten, ordner, melden):
+    """Ein Programm aus dem Release in den Ordner legen. Gibt (Programm relativ zum Ordner, Anzahl) zurück.
+
+    Ein einzelnes Programm kommt unter seinem Namen aus dem Release in den Ordner.
+    Ein Paket (ZIP, tar.gz) wird entpackt; darin sucht die Zentrale das Programm
+    für diesen Rechner. Daten der App (alles, was nicht im Paket steckt) bleiben.
+    """
+    if _ist_archiv(paket, daten):
+        with tempfile.TemporaryDirectory(prefix="zentrale-update-") as tmp:
+            melden("Entpacke …")
+            inhalt = entpacken(daten, tmp)
+            programm = programme.im_ordner_finden(inhalt, repo_name=(app.get("repo") or "").split("/")[-1])
+            if not programm:
+                raise UpdateFehler(f"Im Paket {paket} steckt kein Programm für diesen Rechner.")
+            melden("Kopiere die neuen Dateien …")
+            anzahl = einspielen(inhalt, ordner, app.get("geschuetzt", []))
+    else:
+        teile = _sicherer_name(paket)
+        if len(teile) != 1:
+            raise UpdateFehler(f"Unsicherer Dateiname im Release: {paket}")
+        programm = teile[0]
+        ziel = os.path.join(ordner, programm)
+        neu = ziel + ".neu"
+        with open(neu, "wb") as datei:
+            datei.write(daten)
+        os.replace(neu, ziel)
+        anzahl = 1
+    pfad = os.path.join(ordner, *programm.split("/"))
+    if os.name != "nt":
+        os.chmod(pfad, 0o755)
+    return programm, anzahl
+
+
+def programm_pfad(ordner):
+    """Das Programm, das die Zentrale zuletzt aus einem Release geholt hat, oder None."""
+    gemerkt = dateien.lesen(os.path.join(ordner, STAND_DATEI)) if ordner else None
+    try:
+        programm = json.loads(gemerkt).get("programm") if gemerkt else None
+    except (ValueError, AttributeError):
+        return None
+    if not programm:
+        return None
+    pfad = os.path.join(ordner, *_sicherer_name(programm))
+    return pfad if os.path.isfile(pfad) else None
+
+
 def aktualisieren(app, ordner, melden=lambda text: None):
     """Holt den neuesten Stand in den (evtl. noch leeren) Ordner. Gibt einen Text zurück."""
     if not app.get("repo") or not app.get("update"):
@@ -380,18 +489,27 @@ def aktualisieren(app, ordner, melden=lambda text: None):
     melden("Frage GitHub nach dem neuesten Stand …")
     neu = neuester_stand(app, frisch=True)
     melden(f"Lade {neu['version']} herunter …")
-    daten = _holen(neu["download"], roh=True, zeitlimit=300)
+    daten = _holen(neu["download"], roh=True, zeitlimit=600)
     os.makedirs(ordner, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="zentrale-update-") as tmp:
-        melden("Entpacke …")
-        inhalt = entpacken(daten, tmp)
-        melden("Kopiere die neuen Dateien …")
-        anzahl = einspielen(inhalt, ordner, app.get("geschuetzt", []))
+    programm = None
+    if app["update"] == "release_programm":
+        programm, anzahl = _programm_einspielen(app, neu["paket"], daten, ordner, melden)
+    else:
+        with tempfile.TemporaryDirectory(prefix="zentrale-update-") as tmp:
+            melden("Entpacke …")
+            inhalt = entpacken(daten, tmp)
+            melden("Kopiere die neuen Dateien …")
+            anzahl = einspielen(inhalt, ordner, app.get("geschuetzt", []))
     stand = {"version": neu["version"], "datum": neu["datum"],
              "aktualisiert": time.strftime("%Y-%m-%d %H:%M")}
+    if programm:
+        stand["programm"] = programm
+        stand["paket"] = neu["paket"]
     if neu.get("sha"):
         stand["sha"] = neu["sha"]
     dateien.sicher_schreiben(os.path.join(ordner, STAND_DATEI),
                              json.dumps(stand, ensure_ascii=False, indent=2) + "\n")
     _cache.pop((app["repo"], app["update"]), None)
+    if programm:
+        return f"{neu['version']} eingespielt (Programm {programm.split('/')[-1]})."
     return f"{neu['version']} eingespielt ({anzahl} Dateien)."

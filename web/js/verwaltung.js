@@ -703,6 +703,12 @@
     const umfang = repoGroesse(erkannt.groesse_kb);
     if (erkannt.art === 'ordner') {
       box.append(el('strong', { text: `✔ Erkannt: HTML-App (Startdatei ${eigeneFormular.elements.startdatei.value || erkannt.startdatei}${umfang ? ', ' + umfang : ''})` }));
+    } else if (erkannt.art === 'server' && erkannt.quelle === 'release') {
+      box.append(el('strong', { text: `✔ Erkannt: Server-Programm aus dem GitHub-Release ${erkannt.version || ''}`.trim() }));
+      if (erkannt.programm) {
+        box.append(el('p', {}, 'Für diesen Rechner: ', el('code', { text: erkannt.programm }), umfang ? ` (${umfang})` : ''));
+      }
+      box.append(el('p', { text: 'Die Zentrale startet es mit dem Port unten. Startbefehl und Seiten bitte kurz prüfen.' }));
     } else if (erkannt.art === 'server') {
       box.append(el('strong', { text: `✔ Erkannt: eigener Server (Start mit „${erkannt.befehl}“${umfang ? ', ' + umfang : ''})` }),
         el('p', { text: 'Bitte unten prüfen, auf welchem Port das Programm läuft.' }));
@@ -758,6 +764,10 @@
         vorschlagen('startdatei', daten.startdatei);
         vorschlagen('befehl', daten.befehl);
         vorschlagen('port', daten.port);
+        if (daten.pfad && daten.pfad !== '/') vorschlagen('pfad', daten.pfad);
+        vorschlagen('admin', daten.admin || undefined);
+        // Programm aus dem Release: Ordner & Co. sind dann wichtig genug, um sie gleich zu zeigen
+        if (daten.quelle === 'release') { $('e-mehr').open = true; $('e-mehr').dataset.geoeffnet = '1'; }
         artAnzeigen();
         erkanntZeigen();
         return daten;
@@ -937,6 +947,7 @@
       Object.assign(daten, Object.fromEntries(new FormData(eigeneFormular).entries()));
       daten.art = gefunden.art;
       daten.repo = gefunden.repo;
+      daten.quelle = gefunden.art === 'server' && gefunden.quelle === 'release' ? 'release' : '';
       daten.installieren = true;
     }
     const knopfSpeichern = $('e-speichern');
