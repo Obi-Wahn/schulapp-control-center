@@ -11,17 +11,16 @@ import re
 import secrets
 import shutil
 import socket
-import subprocess
 import tempfile
 import threading
 import time
 import urllib.parse
 from http import cookies
 
-from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, programme, sicherung,
+from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, zip_apps)
 from .konto import Konto
-from .prozesse import VERDECKT, Prozesse, zugang_finden
+from .prozesse import VERDECKT, Prozesse
 
 COOKIE = "zentrale_sitzung"
 THEMEN = ("wald", "ozean", "sonne", "beere", "kirsche", "schiefer", "kontrast")
@@ -46,24 +45,6 @@ mimetypes.add_type("application/wasm", ".wasm")
 def lan_adresse():
     """Die Adresse dieses Rechners im Schulnetz (ohne Internet nötig), notfalls 127.0.0.1."""
     return netz.beste() or "127.0.0.1"
-
-
-def programm_ausfuehren(befehl, ordner, zeitlimit=20):
-    """Ein Programm kurz ausführen (z. B. „app -pin 123456“) und seine Ausgabe zurückgeben, sonst None."""
-    extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
-    try:
-        return subprocess.run(befehl, cwd=ordner, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=zeitlimit, check=False, stdin=subprocess.DEVNULL, **extra)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-
-
-def system_hilfe(programm):
-    """Hilfetext eines Programms („-h“), um seine Optionen zu kennen. None, wenn es nicht antwortet."""
-    ergebnis = programm_ausfuehren([programm, "-h"], os.path.dirname(programm), zeitlimit=5)
-    if ergebnis is None:
-        return None
-    return (ergebnis.stdout or "") + (ergebnis.stderr or "")
 
 
 def ist_lokal(adresse):
@@ -102,6 +83,7 @@ class Zentrale:
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
         self._zustand = None  # (Zeit, Messwerte): mehrere offene Verwaltungen messen nicht doppelt
+        self.pin_status = {}  # App -> (Zeit, PIN gesetzt?, wird gerade gefragt) für die Karte, nur im Speicher
         self.ports_umziehen()
 
     def ports_umziehen(self):
@@ -197,7 +179,6 @@ class Zentrale:
             port = einstellungen.port(app, ordner, self.konfig) if installiert else None
             if port:
                 ports.setdefault(port, []).append(app["name"])
-            self.lehrer_pin_merken(app)
             werte = self.konfig.app_werte(app["id"])
             eintrag = {
                 "id": app["id"], "name": app["name"], "symbol": app["symbol"],
@@ -208,11 +189,13 @@ class Zentrale:
                 "version": self.versionen.get(app["id"]),
                 "auftrag": self.auftraege.get(app["id"]),
                 "hat_einstellungen": bool(app.get("felder")) or app["eigene"],
-                "hat_passwort": self.hat_lehrer_pin(app) or bool(app.get("passwort_datei")),
-                "passwort_name": "Lehrer-PIN" if self.hat_lehrer_pin(app) else "Lehrer-Passwort",
+                "hat_passwort": bool(app.get("passwort_datei")),
                 "kann_aktualisieren": bool(app.get("repo") and app.get("update")),
                 "zip": bool(app.get("zip")),
             }
+            if installiert and app.get("eigene") and app.get("release"):
+                # Knopf „PIN einrichten“ bzw. „PIN zurücksetzen“
+                eintrag["pin"] = {"gesetzt": self.pin_status_im_hintergrund(app)}
             if installiert:
                 eintrag["url_schueler"] = self.adresse(app, host)
                 eintrag["url_lehrkraft"] = self.adresse(app, host, "lehrkraft")
@@ -687,72 +670,89 @@ class Zentrale:
             raise LookupError("Das Passwort entsteht beim ersten Start der App. Bitte einmal starten.")
         return wert
 
-    # ---------- Lehrer-PIN selbst ergänzter Server-Apps ----------
+    # ---------- Lehrkraft-PIN selbst ergänzter Server-Programme ----------
     #
-    # Manche Apps (z. B. Go-Programme aus einem Release) erzeugen beim ersten Start eine PIN,
-    # geben sie einmal aus und speichern sie nur verschlüsselt. Die Zentrale merkt sich die
-    # Ausgabe und kann mit der Option der App (z. B. „-pin“) eine neue PIN setzen.
+    # Siehe zentrale/pin.py. Die Zentrale merkt sich keine PIN: Eine Zufalls-PIN zeigt
+    # die Verwaltung genau einmal, eine eigene PIN geht nur über stdin an die App.
 
-    def lehrer_pin_merken(self, app):
-        """Liest die PIN aus der Startausgabe einer laufenden selbst ergänzten App und merkt sie sich."""
-        if not app.get("eigene") or app.get("art") != "server" or not self.prozesse.laeuft(app["id"]):
-            return
-        pin = zugang_finden(self.prozesse.log_anfang(app["id"]))
-        if pin and pin != self.konfig.app_werte(app["id"]).get("lehrer_pin"):
-            self.konfig.app_setzen(app["id"], lehrer_pin=pin)
-
-    def _pin_option(self, app):
-        """Option der App zum Setzen der PIN: aus dem README beim Hinzufügen, sonst aus „-h“ des Programms."""
-        eintrag = app.get("eintrag") or {}
-        if eintrag.get("pin_option"):
-            return eintrag["pin_option"]
-        if not app.get("release"):
+    def _pin_programm(self, app):
+        """(Programm, Ordner, Datenordner-Argumente) einer App aus einem Release, sonst None."""
+        if not app.get("eigene") or not app.get("release"):
             return None
-        werte = self.konfig.app_werte(app["id"])
-        if "pin_option" not in werte:
-            programm = aktualisieren.programm_pfad(self.ordner(app))
-            hilfe = system_hilfe(programm) if programm else None
-            if hilfe is None:
-                return None  # später noch einmal versuchen
-            self.konfig.app_setzen(app["id"], pin_option=programme.pin_option(hilfe) or "")
-            werte = self.konfig.app_werte(app["id"])
-        return werte.get("pin_option") or None
-
-    def hat_lehrer_pin(self, app):
-        """Knopf „Lehrer-PIN“: bei Programmen aus einem Release immer, sonst sobald eine PIN bekannt ist."""
-        if not app.get("eigene") or app.get("art") != "server":
-            return False
-        return bool(app.get("release") or (app.get("eintrag") or {}).get("pin_option")
-                    or self.konfig.app_werte(app["id"]).get("lehrer_pin"))
-
-    def lehrer_pin(self, app_id):
-        app = self.app(app_id)
-        self.lehrer_pin_merken(app)
-        return {"passwort": self.konfig.app_werte(app_id).get("lehrer_pin") or "",
-                "neu_moeglich": bool(self._pin_option(app))}
-
-    def neue_lehrer_pin(self, app_id):
-        """Setzt mit der Option der App eine neue sechsstellige PIN und merkt sie sich."""
-        app = self.app(app_id)
-        option = self._pin_option(app)
-        if not option:
-            raise ValueError("Für diese App kennt die Zentrale keinen Weg, eine neue PIN zu setzen.")
         ordner = self.ordner(app)
+        programm = aktualisieren.programm_pfad(ordner)
+        if not programm:
+            return None
         port = einstellungen.port(app, ordner, self.konfig)
-        befehl = self.prozesse.befehl(app, ordner, self.konfig, port)
-        pin = f"{secrets.randbelow(10**6):06d}"
-        ergebnis = programm_ausfuehren([*befehl, option, pin], ordner)
-        if ergebnis is None or ergebnis.returncode != 0:
-            text = ((ergebnis.stdout or "") + (ergebnis.stderr or "")).strip() if ergebnis else "keine Antwort"
-            raise ValueError(f"Die App hat die neue PIN nicht übernommen: {text[-300:]}")
-        self.konfig.app_setzen(app_id, lehrer_pin=pin)
-        return {"passwort": pin, "neu_moeglich": True}
+        try:
+            befehl = self.prozesse.befehl(app, ordner, self.konfig, port)
+        except ValueError:
+            befehl = []
+        return programm, ordner, pin_modul.daten_argumente(befehl)
 
-    def app_passwort_info(self, app_id):
+    def _pin_status_merken(self, app_id, gesetzt):
+        with self.sperre:
+            self.pin_status[app_id] = (time.time(), gesetzt, False)
+
+    def pin_status_im_hintergrund(self, app):
+        """Für die Karte: Ist eine PIN gesetzt? Fragt die App höchstens alle 30 s, ohne die Seite aufzuhalten."""
+        app_id = app["id"]
+        with self.sperre:
+            zeit, gesetzt, fragt = self.pin_status.get(app_id, (0, None, False))
+            if fragt or time.time() - zeit < 30:
+                return gesetzt
+            self.pin_status[app_id] = (zeit, gesetzt, True)
+
+        def fragen():
+            try:
+                self.pin_info(app_id)
+            except (LookupError, ValueError, OSError):
+                self._pin_status_merken(app_id, gesetzt)
+
+        threading.Thread(target=fragen, daemon=True).start()
+        return gesetzt
+
+    def pin_info(self, app_id):
+        """{faehig: "json" | "alt" | None, pin_set: True/False/None, laeuft}"""
         app = self.app(app_id)
-        if self.hat_lehrer_pin(app):
-            return self.lehrer_pin(app_id)
-        return {"passwort": self.app_passwort(app_id), "neu_moeglich": False}
+        teile = self._pin_programm(app)
+        info = {"faehig": None, "pin_set": None, "laeuft": self.prozesse.laeuft(app_id)}
+        if not teile:
+            return info
+        programm, ordner, daten = teile
+        info["faehig"] = pin_modul.faehigkeit(programm)
+        if info["faehig"] == "json":
+            try:
+                info["pin_set"] = pin_modul.status(programm, ordner, daten)
+            except pin_modul.PinFehler as fehler:
+                info["fehler"] = str(fehler)
+        if info["faehig"] == "alt":
+            info["hinweis"] = pin_modul.VERALTET
+        self._pin_status_merken(app_id, info["pin_set"])
+        return info
+
+    def pin_setzen(self, app_id, daten):
+        """PIN zurücksetzen oder einrichten: art "zufall" oder "eigene" (mit pin), optional neu_starten."""
+        app = self.app(app_id)
+        teile = self._pin_programm(app)
+        if not teile:
+            raise ValueError("Für diese App kann die Zentrale keine PIN setzen.")
+        programm, ordner, daten_arg = teile
+        if pin_modul.faehigkeit(programm) != "json":
+            raise ValueError(pin_modul.VERALTET)
+        art = daten.get("art")
+        if art == "zufall":
+            ergebnis = {"pin": pin_modul.zufall(programm, ordner, daten_arg)}
+        elif art == "eigene":
+            pin_modul.eigene(programm, ordner, daten_arg, daten.get("pin"))
+            ergebnis = {}
+        else:
+            raise ValueError("Bitte „Zufällige PIN“ oder „Eigene PIN“ wählen.")
+        self._pin_status_merken(app_id, True)
+        if daten.get("neu_starten") and self.prozesse.laeuft(app_id):
+            self.neustarten(app_id)
+            ergebnis["neu_gestartet"] = True
+        return ergebnis
 
     def beenden(self):
         """„Zentrale beenden“: erst alle Apps stoppen, dann den Webserver anhalten."""
@@ -1166,7 +1166,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, z.sicherung_teile())
             if pfad == "/api/sicherung/herunterladen":
                 return self.sicherung_senden()
-            m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll|protokoll-offen|passwort)$", pfad)
+            m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll|protokoll-offen|passwort|pin)$", pfad)
             if m:
                 if m.group(2) in ("protokoll", "protokoll-offen"):
                     z.app(m.group(1))
@@ -1174,8 +1174,10 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     text = z.prozesse.log_ende(m.group(1), 200, offen=offen)
                     verdeckt = not offen and VERDECKT in text
                     return self.senden(200, {"text": text, "verdeckt": verdeckt})
+                if m.group(2) == "pin":
+                    return self.senden(200, z.pin_info(m.group(1)))
                 if m.group(2) == "passwort":
-                    return self.senden(200, z.app_passwort_info(m.group(1)))
+                    return self.senden(200, {"passwort": z.app_passwort(m.group(1))})
                 return self.senden(200, z.einstellungen_lesen(m.group(1)))
         except LookupError as fehler:
             return self.fehler(404, str(fehler))
@@ -1281,8 +1283,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     z.einstellungen_speichern(app_id, daten)
                 elif aktion == "entfernen":
                     z.eigene_app_entfernen(app_id)
-                elif aktion == "neuepin":
-                    return self.senden(200, z.neue_lehrer_pin(app_id))
+                elif aktion == "pin":
+                    return self.senden(200, z.pin_setzen(app_id, daten))
                 elif aktion == "zip":
                     return self.senden(200, z.zip_ersetzen(app_id, daten.get("kennung")))
                 else:

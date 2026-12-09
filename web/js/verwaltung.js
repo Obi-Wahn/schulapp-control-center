@@ -126,7 +126,11 @@
         title: app.admin_hinweis || 'Admin-Bereich der App in einem neuen Tab öffnen', text: '🔑 Admin-Bereich ↗',
       }));
     }
-    if (app.installiert && app.hat_passwort) knoepfe.append(knopf(`🔑 ${app.passwort_name || 'Lehrer-Passwort'}`, oeffnePasswort));
+    if (app.installiert && app.hat_passwort) knoepfe.append(knopf('🔑 Lehrer-Passwort', oeffnePasswort));
+    if (app.installiert && app.pin) {
+      knoepfe.append(knopf(app.pin.gesetzt === false ? '🔑 PIN einrichten' : '🔑 PIN zurücksetzen', oeffnePin,
+        app.pin.gesetzt === false ? { klasse: 'klein haupt' } : undefined));
+    }
     if (app.installiert && app.kann_aktualisieren) {
       const hatNeues = app.version && app.version.aktuell === false;
       knoepfe.append(knopf('⟳ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
@@ -603,34 +607,12 @@
   // ---------- Passwort einer App (erst auf Klick zeigen) ----------
 
   let passwortApp = null;
-  function passwortHinweis(text) {
-    $('passwort-hinweis').textContent = text || '';
-    $('passwort-hinweis').classList.toggle('versteckt', !text);
-  }
-  async function oeffnePasswort(app) {
+  function oeffnePasswort(app) {
     passwortApp = app;
-    const name = app.passwort_name || 'Lehrer-Passwort';
-    $('passwort-titel').textContent = `${name}: ${app.name}`;
+    $('passwort-titel').textContent = `Lehrer-Passwort: ${app.name}`;
     $('passwort-text').textContent = '••••••';
     $('passwort-zeigen').textContent = 'Zeigen';
-    $('passwort-zeigen').classList.remove('versteckt');
-    $('passwort-neu').textContent = 'Neue PIN';
-    $('passwort-neu').classList.add('versteckt');
-    passwortHinweis('');
     $('passwort-dialog').showModal();
-    if (name !== 'Lehrer-PIN') return;
-    // Bei einer PIN schon vorher fragen, ob es eine gibt und ob sich eine neue setzen lässt
-    try {
-      const daten = await api(`/api/apps/${app.id}/passwort`);
-      $('passwort-neu').classList.toggle('versteckt', !daten.neu_moeglich);
-      if (!daten.passwort) {
-        $('passwort-zeigen').classList.add('versteckt');
-        $('passwort-text').textContent = '–';
-        passwortHinweis(daten.neu_moeglich
-          ? 'Die Zentrale kennt die PIN noch nicht. Sie steht nur beim allerersten Start in der Ausgabe der App. Mit „Neue PIN“ setzt die Zentrale eine neue und zeigt sie hier.'
-          : 'Die Zentrale kennt die PIN noch nicht. Sie merkt sie sich, sobald die App sie beim Start ausgibt. Vielleicht steht sie im „Protokoll“.');
-      }
-    } catch (e) { toast(e.message); }
   }
   $('passwort-zeigen').addEventListener('click', async () => {
     const text = $('passwort-text');
@@ -642,25 +624,92 @@
       text.textContent = daten.passwort; $('passwort-zeigen').textContent = 'Verbergen';
     } catch (e) { toast(e.message); }
   });
-  // Neue PIN erst beim zweiten Klick: Die alte gilt danach nicht mehr
-  $('passwort-neu').addEventListener('click', async () => {
-    const knopfNeu = $('passwort-neu');
-    if (knopfNeu.textContent === 'Neue PIN') {
-      knopfNeu.textContent = 'Wirklich? Alte PIN gilt dann nicht mehr';
+  $('passwort-dialog').addEventListener('close', () => { $('passwort-text').textContent = '••••••'; });
+
+  // ---------- Lehrkraft-PIN einer App (wird nie gespeichert) ----------
+
+  let pinApp = null;
+  let pinInfo = null;
+  let pinBestaetigt = false;
+  function pinMeldung(text, art = 'fehler') {
+    const m = $('pin-meldung');
+    m.textContent = text || '';
+    m.className = `meldung ${art}${text ? '' : ' versteckt'}`;
+  }
+  function pinArtAnzeigen() {
+    const eigene = $('pin-formular').elements.art.value === 'eigene';
+    $('pin-eigene').classList.toggle('versteckt', !eigene);
+    $('pin-1').required = eigene; $('pin-2').required = eigene;
+  }
+  for (const r of $('pin-formular').elements.art) r.addEventListener('change', () => { pinArtAnzeigen(); pinBestaetigt = false; pinKnopf(); });
+  function pinKnopf() {
+    const einrichten = pinInfo && pinInfo.pin_set === false;
+    $('pin-los').textContent = pinBestaetigt ? 'Wirklich? Die alte PIN gilt dann nicht mehr'
+      : einrichten ? 'PIN einrichten' : 'PIN zurücksetzen';
+  }
+  async function oeffnePin(app) {
+    pinApp = app; pinInfo = null; pinBestaetigt = false;
+    const f = $('pin-formular');
+    f.reset();
+    $('pin-titel').textContent = `PIN: ${app.name}`;
+    $('pin-pruefe').classList.remove('versteckt');
+    for (const id of ['pin-wahl', 'pin-ergebnis', 'pin-los']) $(id).classList.add('versteckt');
+    $('pin-schliessen').textContent = 'Abbrechen';
+    $('pin-text').textContent = '';
+    pinMeldung('');
+    pinArtAnzeigen();
+    $('pin-dialog').showModal();
+    try {
+      pinInfo = await api(`/api/apps/${app.id}/pin`);
+    } catch (e) { $('pin-pruefe').classList.add('versteckt'); pinMeldung(e.message); return; }
+    $('pin-pruefe').classList.add('versteckt');
+    if (pinInfo.faehig !== 'json') {
+      pinMeldung(pinInfo.hinweis || 'Diese App bietet keinen Weg, die PIN über die Zentrale zu setzen.', 'warn');
       return;
     }
-    knopfNeu.disabled = true;
+    if (pinInfo.fehler) pinMeldung(pinInfo.fehler);
+    $('pin-titel').textContent = `${pinInfo.pin_set === false ? 'PIN einrichten' : 'PIN zurücksetzen'}: ${app.name}`;
+    $('pin-wahl').classList.remove('versteckt');
+    $('pin-los').classList.remove('versteckt');
+    $('pin-neustart-zeile').classList.toggle('versteckt', !pinInfo.laeuft || pinInfo.pin_set === false);
+    pinKnopf();
+  }
+  $('pin-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = $('pin-formular');
+    const daten = { art: f.elements.art.value, neu_starten: $('pin-neustart').checked };
+    if (daten.art === 'eigene') {
+      if ($('pin-1').value !== $('pin-2').value) { pinMeldung('Die beiden Eingaben stimmen nicht überein.'); return; }
+      daten.pin = $('pin-1').value;
+    }
+    // Zurücksetzen erst beim zweiten Klick; eine neue PIN einrichten geht gleich
+    if (pinInfo.pin_set !== false && !pinBestaetigt) { pinBestaetigt = true; pinKnopf(); return; }
+    pinMeldung('');
+    $('pin-los').disabled = true;
     try {
-      const daten = await api(`/api/apps/${passwortApp.id}/neuepin`, {});
-      $('passwort-text').textContent = daten.passwort;
-      $('passwort-zeigen').textContent = 'Verbergen';
-      $('passwort-zeigen').classList.remove('versteckt');
-      passwortHinweis('Neue PIN gesetzt. Die alte gilt nicht mehr.');
-    } catch (e) { toast(e.message); }
-    knopfNeu.disabled = false;
-    knopfNeu.textContent = 'Neue PIN';
+      const antwort = await api(`/api/apps/${pinApp.id}/pin`, daten);
+      $('pin-1').value = ''; $('pin-2').value = '';
+      $('pin-wahl').classList.add('versteckt');
+      $('pin-los').classList.add('versteckt');
+      $('pin-schliessen').textContent = 'Fertig';
+      const zusatz = antwort.neu_gestartet ? ' Die App wurde neu gestartet.' : '';
+      if (antwort.pin) {
+        $('pin-text').textContent = antwort.pin;
+        $('pin-ergebnis').classList.remove('versteckt');
+        pinMeldung(`Neue PIN gesetzt. Die alte gilt nicht mehr.${zusatz}`, 'gut');
+      } else {
+        pinMeldung(`Die eigene PIN ist gesetzt. Die alte gilt nicht mehr.${zusatz}`, 'gut');
+      }
+      laden();
+    } catch (fehler) {
+      pinMeldung(fehler.message);
+      pinBestaetigt = false; pinKnopf();
+    } finally {
+      $('pin-los').disabled = false;
+    }
   });
-  $('passwort-dialog').addEventListener('close', () => { $('passwort-text').textContent = '••••••'; });
+  // Die PIN nicht länger als nötig auf der Seite lassen
+  $('pin-dialog').addEventListener('close', () => { $('pin-text').textContent = ''; $('pin-1').value = ''; $('pin-2').value = ''; });
 
   // ---------- Eigene Apps ----------
 
@@ -918,7 +967,6 @@
     eigeneFormular.reset();
     eigeneFormular.elements.id.value = '';
     eigeneFormular.elements.quelle.value = '';
-    eigeneFormular.elements.pin_option.value = '';
     erkannt = null;
     zipErkannt = null;
     $('e-startdateien').replaceChildren();
@@ -989,7 +1037,6 @@
       daten.art = gefunden.art;
       daten.repo = gefunden.repo;
       daten.quelle = gefunden.art === 'server' && gefunden.quelle === 'release' ? 'release' : '';
-      daten.pin_option = daten.quelle === 'release' ? (gefunden.pin_option || '') : '';
       daten.installieren = true;
     }
     const knopfSpeichern = $('e-speichern');
