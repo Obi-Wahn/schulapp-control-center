@@ -155,6 +155,7 @@
     <div data-fuer="server">
       <label for="e-befehl">Startbefehl (wird im Ordner ausgeführt)</label>
       <input id="e-befehl" name="befehl" placeholder="z. B. python server.py  oder  node server.js">
+      <p class="hilfe">Die Zentrale setzt <code>{port}</code> durch den Port unten und <code>{programm}</code> durch das heruntergeladene Programm. Den Port bekommt die App außerdem als Umgebungsvariable PORT.</p>
       <div class="zwei">
         <div><label for="e-port">Port</label><input id="e-port" name="port" type="number" min="1" max="65535" placeholder="8500"></div>
         <div><label for="e-pfad">Seite für die Klasse</label><input id="e-pfad" name="pfad" placeholder="/"></div>

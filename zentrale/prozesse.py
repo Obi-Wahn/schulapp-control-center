@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 
-from . import einstellungen, katalog
+from . import aktualisieren, einstellungen, katalog, programme
 
 
 WINDOWS = sys.platform.startswith("win")
@@ -247,7 +247,19 @@ class Prozesse:
             befehl = _befehl_zerlegen(app["befehlszeile"])
             if not befehl:
                 raise ValueError("Für diese App ist kein Startbefehl eingetragen.")
-            if befehl[0].lower() in ("python", "python3", "python.exe", "py"):
+            programm = None
+            if any(programme.PLATZHALTER_PROGRAMM in teil for teil in befehl):
+                programm = aktualisieren.programm_pfad(ordner)
+                if not programm:
+                    raise ValueError("Das Programm der App fehlt im Ordner. Mit „Aktualisieren“ holt die "
+                                     "Zentrale das passende für diesen Rechner von GitHub.")
+                if not WINDOWS and not os.access(programm, os.X_OK):
+                    os.chmod(programm, 0o755)
+                _quarantaene_entfernen(programm)
+            befehl = programme.befehl_einsetzen(befehl, programm, port, ordner)
+            if programm:
+                pass  # schon ein vollständiger Pfad
+            elif befehl[0].lower() in ("python", "python3", "python.exe", "py"):
                 befehl[0:1] = python_finden()
             elif not os.path.isabs(befehl[0]):
                 gefunden = shutil.which(befehl[0]) or shutil.which(os.path.join(ordner, befehl[0]))
@@ -274,6 +286,9 @@ class Prozesse:
                                  "der Zentrale, oder nutzt eine andere App denselben Port?")
             befehl = self.befehl(app, ordner, konfig, port)
             umgebung = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+            if app.get("eigene"):
+                # Viele Server lesen ihren Port aus PORT; so passt er auch ohne Option im Startbefehl
+                umgebung["PORT"] = str(port)
             werte = konfig.app_werte(app["id"])
             for feld in app.get("felder", []):
                 wert = werte.get(feld["ort"][1]) if feld.get("umgebung") else None

@@ -16,7 +16,7 @@ import os
 import re
 import threading
 
-from . import dateien, einstellungen, katalog
+from . import aktualisieren, dateien, einstellungen, katalog
 
 STANDARD = {
     "zentrale": {
@@ -275,6 +275,11 @@ def eigene_app_pruefen(eintrag):
         return sauber
     befehl = _text(eintrag, "befehl", pflicht=True, laenge=300)
     sauber["befehl"] = befehl
+    # Programm aus dem GitHub-Release: Die Zentrale lädt das passende für diesen Rechner
+    if eintrag.get("quelle") == "release":
+        if not repo:
+            raise ValueError("Ein Programm aus einem Release braucht das GitHub-Repository.")
+        sauber["quelle"] = "release"
     try:
         port = int(eintrag.get("port"))
     except (TypeError, ValueError):
@@ -312,6 +317,9 @@ def eigene_app_beschreibung(eintrag):
         app.update(art="statisch", startseite=eintrag.get("startdatei") or "index.html",
                    ordner_fest=eintrag.get("ordner"), zip=eintrag.get("quelle") == "zip")
     else:
+        if eintrag.get("quelle") == "release":
+            # Installiert ist sie erst, wenn die Zentrale das Programm geholt hat
+            app.update(update="release_programm", erkennung=aktualisieren.STAND_DATEI, release=True)
         app.update(art="server", befehl="eigener", befehlszeile=eintrag.get("befehl", ""),
                    argumente=[], port=("fest", eintrag.get("port")),
                    standard_port=eintrag.get("port"), pfad_schueler=eintrag.get("pfad") or "/",

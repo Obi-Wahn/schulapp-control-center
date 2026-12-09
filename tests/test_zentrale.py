@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, prozesse, server, sicherung, system, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, programme, prozesse, server, sicherung, system, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -286,6 +286,197 @@ class VonGitHubTest(unittest.TestCase):
             z.eigene_app_speichern({"art": "ordner", "name": "Test-App", "repo": "Lehrer/test-app",
                                     "ordner": "", "installieren": True})
         self.assertIsNone(z.konfig.app("test-app"))
+
+
+class ReleaseProgrammTest(unittest.TestCase):
+    """Server-Apps als fertiges Programm im GitHub-Release (z. B. Go), ohne Zusatzdatei im Repository."""
+
+    DIGI = ["digilernbuehne-linux-amd64", "digilernbuehne-linux-arm64", "digilernbuehne-linux-arm",
+            "digilernbuehne-windows-amd64.exe", "digilernbuehne-darwin-arm64", "digilernbuehne-darwin-amd64",
+            "checksums.txt"]
+    README = ("# DigiLernbühne\n| Ansicht | Adresse |\n|---|---|\n| Tafel | `/tafel` |\n"
+              "| Lehrkraft | `/lehrkraft` |\n| Schüler | `/schueler` |\n\n"
+              "| Option | Standard |\n|---|---|\n| `-addr` | `:8080` | Adresse und Port |\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        aktualisieren._cache.clear()
+        self.addCleanup(aktualisieren._cache.clear)
+
+    def test_passendes_programm_waehlen(self):
+        assets = [{"name": n} for n in self.DIGI]
+        faelle = {("linux", "arm64"): "digilernbuehne-linux-arm64", ("linux", "arm"): "digilernbuehne-linux-arm",
+                  ("linux", "amd64"): "digilernbuehne-linux-amd64",
+                  ("windows", "amd64"): "digilernbuehne-windows-amd64.exe",
+                  ("darwin", "arm64"): "digilernbuehne-darwin-arm64",
+                  ("darwin", "amd64"): "digilernbuehne-darwin-amd64",
+                  ("windows", "arm64"): "digilernbuehne-windows-amd64.exe"}
+        for rechner, name in faelle.items():
+            with self.subTest(rechner=rechner):
+                self.assertEqual(programme.waehlen(assets, rechner)["name"], name)
+        # Pakete wie bei der NetzWerkstatt: ein Archiv je System, darin alle Prozessoren
+        pakete = [{"name": n} for n in ("NetzWerkstatt-Linux.tar.gz", "NetzWerkstatt-Mac.zip",
+                                        "NetzWerkstatt-Windows.zip")]
+        self.assertEqual(programme.waehlen(pakete, ("linux", "arm64"))["name"], "NetzWerkstatt-Linux.tar.gz")
+        self.assertEqual(programme.waehlen(pakete, ("darwin", "arm64"))["name"], "NetzWerkstatt-Mac.zip")
+        # Für den Pi (32 Bit) passt kein 64-Bit-Programm
+        self.assertIsNone(programme.waehlen([{"name": "app-linux-arm64"}, {"name": "app-linux-amd64"}],
+                                            ("linux", "arm")))
+        self.assertTrue(programme.hat_programme(assets))
+        self.assertFalse(programme.hat_programme([{"name": "quellen.zip"}, {"name": "checksums.txt"}]))
+        self.assertEqual(programme.dieser_rechner("linux", "aarch64"), ("linux", "arm64"))
+        self.assertEqual(programme.dieser_rechner("linux", "armv7l"), ("linux", "arm"))
+        self.assertEqual(programme.dieser_rechner("win32", "AMD64"), ("windows", "amd64"))
+
+    def test_programm_im_paket_finden(self):
+        elf = b"\x7fELF" + b"\0" * 20
+        for name in ("netzwerkstatt", "netzwerkstatt-arm64", "netzwerkstatt-arm"):
+            with open(os.path.join(self.tmp, name), "wb") as d:
+                d.write(elf)
+        with open(os.path.join(self.tmp, "start.sh"), "w") as d:
+            d.write("#!/bin/sh\n")
+        if sys.platform.startswith("win"):
+            self.skipTest("unter Windows zählen nur .exe-Dateien")
+        self.assertEqual(programme.im_ordner_finden(self.tmp, ("linux", "arm64")), "netzwerkstatt-arm64")
+        self.assertEqual(programme.im_ordner_finden(self.tmp, ("linux", "arm")), "netzwerkstatt-arm")
+        self.assertEqual(programme.im_ordner_finden(self.tmp, ("linux", "amd64")), "netzwerkstatt")
+
+    def test_readme_lesen(self):
+        self.assertEqual(programme.startbefehl(self.README), ("{programm} -addr :{port}", True))
+        self.assertEqual(programme.startbefehl("Start: `./app --port 8080`"), ("{programm} --port {port}", True))
+        self.assertEqual(programme.startbefehl("Optionen: -port, -raumcode"), ("{programm} -port {port}", True))
+        self.assertEqual(programme.startbefehl("Läuft auf Port 8080."), ("{programm}", False))
+        self.assertEqual(programme.seiten(self.README), ("/schueler", "/lehrkraft"))
+        self.assertEqual(programme.seiten("http://server:8080/admin"), (None, "/admin"))
+        self.assertEqual(programme.seiten("Nichts davon"), (None, None))
+        self.assertEqual(programme.titel(self.README, "digilernbuehne"), "DigiLernbühne")
+        self.assertIsNone(programme.titel("# Installation", "digilernbuehne"))
+
+    def gitHub(self, dateien_, assets, readme=README, programm=b"PROGRAMM"):
+        rechner = programme.dieser_rechner()
+
+        def holen(url, roh=False, zeitlimit=30):
+            if roh:
+                return programm if url.startswith("https://dl/") else readme.encode()
+            if url.endswith("/repos/Lehrer/test-app"):
+                return {"full_name": "Lehrer/test-app", "name": "test-app", "description": "Tafel",
+                        "default_branch": "main", "size": 900}
+            if "/contents/?" in url:
+                return [{"name": n, "type": "file", "download_url": f"https://roh/{n}"} for n in dateien_]
+            if url.endswith("/releases/latest") and assets is not None:
+                return {"tag_name": "v1.2.0", "published_at": "2026-12-09T10:00:00Z",
+                        "zipball_url": "https://zip", "assets": [
+                            {"name": n, "size": 16 * 1024 * 1024, "browser_download_url": f"https://dl/{n}"}
+                            for n in assets]}
+            raise aktualisieren._NichtGefunden()
+        return rechner, mock.patch.object(aktualisieren, "_holen", side_effect=holen)
+
+    def test_erkennen_als_programm(self):
+        rechner, gh = self.gitHub(["go.mod", "main.go", "README.md"], self.DIGI)
+        with gh:
+            ergebnis = aktualisieren.repo_erkennen("Lehrer/test-app")
+        self.assertEqual(ergebnis["art"], "server")
+        self.assertEqual(ergebnis["quelle"], "release")
+        self.assertEqual(ergebnis["befehl"], "{programm} -addr :{port}")
+        self.assertEqual((ergebnis["pfad"], ergebnis["admin"]), ("/schueler", "/lehrkraft"))
+        self.assertEqual(ergebnis["programm"], programme.waehlen([{"name": n} for n in self.DIGI])["name"])
+        self.assertEqual(ergebnis["groesse_kb"], 16 * 1024)
+        self.assertEqual(ergebnis["name"], "test-app")  # Überschrift „DigiLernbühne“ passt nicht zum Repo
+        self.assertNotIn("hinweis", ergebnis)
+        # Ohne Port-Option im README: Hinweis auf PORT
+        _, gh = self.gitHub(["go.mod", "README.md"], self.DIGI, readme="Ein Server.")
+        with gh:
+            self.assertIn("Umgebungsvariable PORT", aktualisieren.repo_erkennen("Lehrer/test-app")["hinweis"])
+        # Ohne Release bleibt es bei der bisherigen Erkennung
+        _, gh = self.gitHub(["go.mod", "README.md"], None)
+        with gh:
+            self.assertIsNone(aktualisieren.repo_erkennen("Lehrer/test-app")["art"])
+        _, gh = self.gitHub(["index.html"], ["quellen.zip"])
+        with gh:
+            self.assertEqual(aktualisieren.repo_erkennen("Lehrer/test-app")["art"], "ordner")
+
+    def zentrale(self):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        z.apps_ordner = os.path.join(self.tmp, "apps")
+        return z
+
+    def test_installieren_starten_aktualisieren(self):
+        z = self.zentrale()
+        rechner, gh = self.gitHub(["go.mod", "README.md"], self.DIGI)
+        with gh:
+            vorschlag = z.github_pruefen("https://github.com/Lehrer/test-app")
+        app_id = z.eigene_app_speichern({
+            "art": "server", "quelle": "release", "name": vorschlag["name"], "repo": vorschlag["repo"],
+            "befehl": vorschlag["befehl"], "port": vorschlag["port"], "pfad": vorschlag["pfad"],
+            "admin": vorschlag["admin"], "ordner": ""})
+        app = z.app(app_id)
+        ordner = z.ordner(app)
+        self.assertEqual(app["update"], "release_programm")
+        self.assertEqual(z.zustand(app, ordner)["zustand"], "fehlt")
+        with gh:
+            text = aktualisieren.aktualisieren(app, ordner)
+        self.assertIn("v1.2.0", text)
+        paket = vorschlag["programm"]
+        self.assertTrue(os.path.isfile(os.path.join(ordner, paket)))
+        self.assertEqual(aktualisieren.programm_pfad(ordner), os.path.join(ordner, paket))
+        self.assertTrue(einstellungen.ist_app_ordner(app, ordner))
+        befehl = z.prozesse.befehl(app, ordner, z.konfig, 8500)
+        self.assertEqual(befehl, [os.path.join(ordner, paket), "-addr", ":8500"])
+        if not sys.platform.startswith("win"):
+            self.assertTrue(os.access(befehl[0], os.X_OK))
+        # Kachel: Seite für die Klasse und Admin-Bereich
+        self.assertEqual(z.adresse(app, "pi"), f"http://pi:{vorschlag['port']}/schueler")
+        self.assertEqual(z.admin_adresse(app, "pi"), f"http://pi:{vorschlag['port']}/lehrkraft")
+        # Updates: gleiche Version ist aktuell, Daten der App bleiben beim Aktualisieren
+        os.makedirs(os.path.join(ordner, "daten"))
+        with open(os.path.join(ordner, "daten", "tafel.db"), "w") as d:
+            d.write("Daten")
+        with gh:
+            self.assertTrue(aktualisieren.vergleich(app, ordner, frisch=True)["aktuell"])
+            aktualisieren.aktualisieren(app, ordner)
+        with open(os.path.join(ordner, "daten", "tafel.db")) as d:
+            self.assertEqual(d.read(), "Daten")
+
+    def test_paket_mit_mehreren_programmen(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("Paket mit Linux-Programmen")
+        puffer = io.BytesIO()
+        with tarfile.open(fileobj=puffer, mode="w:gz") as tar:
+            for name in ("NetzWerkstatt/netzwerkstatt", "NetzWerkstatt/netzwerkstatt-arm64",
+                         "NetzWerkstatt/netzwerkstatt-arm", "NetzWerkstatt/start.sh"):
+                inhalt = b"\x7fELF" + name.encode()
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(inhalt), 0o755
+                tar.addfile(info, io.BytesIO(inhalt))
+        z = self.zentrale()
+        with mock.patch.object(programme, "dieser_rechner", return_value=("linux", "arm64")):
+            _, gh = self.gitHub(["go.mod", "README.md"], ["NetzWerkstatt-Linux.tar.gz", "NetzWerkstatt-Mac.zip"],
+                                readme="Optionen: `-port`", programm=puffer.getvalue())
+            with gh:
+                vorschlag = z.github_pruefen("Lehrer/test-app")
+                app_id = z.eigene_app_speichern({
+                    "art": "server", "quelle": "release", "name": "Netz", "repo": vorschlag["repo"],
+                    "befehl": vorschlag["befehl"], "port": 8600, "ordner": ""})
+                app = z.app(app_id)
+                aktualisieren.aktualisieren(app, z.ordner(app))
+        ordner = z.ordner(app)
+        self.assertEqual(z.prozesse.befehl(app, ordner, z.konfig, 8600),
+                         [os.path.join(ordner, "netzwerkstatt-arm64"), "-port", "8600"])
+
+    def test_ohne_programm_verstaendlicher_fehler(self):
+        z = self.zentrale()
+        ordner = os.path.join(self.tmp, "leer")
+        os.makedirs(ordner)
+        app_id = z.eigene_app_speichern({"art": "server", "quelle": "release", "name": "X",
+                                         "repo": "Lehrer/test-app", "befehl": "{programm}", "port": 8700,
+                                         "ordner": ordner})
+        with self.assertRaises(ValueError) as kontext:
+            z.prozesse.befehl(z.app(app_id), ordner, z.konfig, 8700)
+        self.assertIn("Aktualisieren", str(kontext.exception))
+        with self.assertRaises(ValueError):
+            z.eigene_app_speichern({"art": "server", "quelle": "release", "name": "Y", "befehl": "{programm}",
+                                    "port": 8800, "ordner": ordner})
 
 
 class AktualisierenTest(unittest.TestCase):
