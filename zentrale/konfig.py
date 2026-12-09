@@ -280,6 +280,12 @@ def eigene_app_pruefen(eintrag):
         if not repo:
             raise ValueError("Ein Programm aus einem Release braucht das GitHub-Repository.")
         sauber["quelle"] = "release"
+        # Option zum Setzen der Lehrer-PIN (z. B. „-pin“), aus dem README beim Prüfen
+        pin_option = str(eintrag.get("pin_option") or "").strip()
+        if pin_option:
+            if not re.match(r"^--?[A-Za-z][\w-]{0,30}$", pin_option):
+                raise ValueError("Ungültige Option für die Lehrer-PIN.")
+            sauber["pin_option"] = pin_option
     try:
         port = int(eintrag.get("port"))
     except (TypeError, ValueError):

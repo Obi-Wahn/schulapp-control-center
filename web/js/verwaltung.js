@@ -126,7 +126,7 @@
         title: app.admin_hinweis || 'Admin-Bereich der App in einem neuen Tab öffnen', text: '🔑 Admin-Bereich ↗',
       }));
     }
-    if (app.installiert && app.hat_passwort) knoepfe.append(knopf('🔑 Lehrer-Passwort', oeffnePasswort));
+    if (app.installiert && app.hat_passwort) knoepfe.append(knopf(`🔑 ${app.passwort_name || 'Lehrer-Passwort'}`, oeffnePasswort));
     if (app.installiert && app.kann_aktualisieren) {
       const hatNeues = app.version && app.version.aktuell === false;
       knoepfe.append(knopf('⟳ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
@@ -603,12 +603,34 @@
   // ---------- Passwort einer App (erst auf Klick zeigen) ----------
 
   let passwortApp = null;
-  function oeffnePasswort(app) {
+  function passwortHinweis(text) {
+    $('passwort-hinweis').textContent = text || '';
+    $('passwort-hinweis').classList.toggle('versteckt', !text);
+  }
+  async function oeffnePasswort(app) {
     passwortApp = app;
-    $('passwort-titel').textContent = `Lehrer-Passwort: ${app.name}`;
+    const name = app.passwort_name || 'Lehrer-Passwort';
+    $('passwort-titel').textContent = `${name}: ${app.name}`;
     $('passwort-text').textContent = '••••••';
     $('passwort-zeigen').textContent = 'Zeigen';
+    $('passwort-zeigen').classList.remove('versteckt');
+    $('passwort-neu').textContent = 'Neue PIN';
+    $('passwort-neu').classList.add('versteckt');
+    passwortHinweis('');
     $('passwort-dialog').showModal();
+    if (name !== 'Lehrer-PIN') return;
+    // Bei einer PIN schon vorher fragen, ob es eine gibt und ob sich eine neue setzen lässt
+    try {
+      const daten = await api(`/api/apps/${app.id}/passwort`);
+      $('passwort-neu').classList.toggle('versteckt', !daten.neu_moeglich);
+      if (!daten.passwort) {
+        $('passwort-zeigen').classList.add('versteckt');
+        $('passwort-text').textContent = '–';
+        passwortHinweis(daten.neu_moeglich
+          ? 'Die Zentrale kennt die PIN noch nicht. Sie steht nur beim allerersten Start in der Ausgabe der App. Mit „Neue PIN“ setzt die Zentrale eine neue und zeigt sie hier.'
+          : 'Die Zentrale kennt die PIN noch nicht. Sie merkt sie sich, sobald die App sie beim Start ausgibt. Vielleicht steht sie im „Protokoll“.');
+      }
+    } catch (e) { toast(e.message); }
   }
   $('passwort-zeigen').addEventListener('click', async () => {
     const text = $('passwort-text');
@@ -619,6 +641,24 @@
       const daten = await api(`/api/apps/${passwortApp.id}/passwort`);
       text.textContent = daten.passwort; $('passwort-zeigen').textContent = 'Verbergen';
     } catch (e) { toast(e.message); }
+  });
+  // Neue PIN erst beim zweiten Klick: Die alte gilt danach nicht mehr
+  $('passwort-neu').addEventListener('click', async () => {
+    const knopfNeu = $('passwort-neu');
+    if (knopfNeu.textContent === 'Neue PIN') {
+      knopfNeu.textContent = 'Wirklich? Alte PIN gilt dann nicht mehr';
+      return;
+    }
+    knopfNeu.disabled = true;
+    try {
+      const daten = await api(`/api/apps/${passwortApp.id}/neuepin`, {});
+      $('passwort-text').textContent = daten.passwort;
+      $('passwort-zeigen').textContent = 'Verbergen';
+      $('passwort-zeigen').classList.remove('versteckt');
+      passwortHinweis('Neue PIN gesetzt. Die alte gilt nicht mehr.');
+    } catch (e) { toast(e.message); }
+    knopfNeu.disabled = false;
+    knopfNeu.textContent = 'Neue PIN';
   });
   $('passwort-dialog').addEventListener('close', () => { $('passwort-text').textContent = '••••••'; });
 
@@ -878,6 +918,7 @@
     eigeneFormular.reset();
     eigeneFormular.elements.id.value = '';
     eigeneFormular.elements.quelle.value = '';
+    eigeneFormular.elements.pin_option.value = '';
     erkannt = null;
     zipErkannt = null;
     $('e-startdateien').replaceChildren();
@@ -948,6 +989,7 @@
       daten.art = gefunden.art;
       daten.repo = gefunden.repo;
       daten.quelle = gefunden.art === 'server' && gefunden.quelle === 'release' ? 'release' : '';
+      daten.pin_option = daten.quelle === 'release' ? (gefunden.pin_option || '') : '';
       daten.installieren = true;
     }
     const knopfSpeichern = $('e-speichern');

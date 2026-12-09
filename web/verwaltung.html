@@ -103,7 +103,9 @@
     <h2 id="passwort-titel">Passwort</h2>
     <p class="hilfe">Zum Anmelden in der Lehrkraft-Ansicht, auch an anderen Geräten. Am Beamer besser nicht aufdecken.</p>
     <p><code class="passwort" id="passwort-text">••••••</code></p>
+    <p class="hilfe versteckt" id="passwort-hinweis"></p>
     <div class="dialog-knoepfe">
+      <button type="button" id="passwort-neu" class="versteckt">Neue PIN</button>
       <button type="button" id="passwort-zeigen">Zeigen</button>
       <button type="button" class="haupt" data-schliessen>Schließen</button>
     </div>
@@ -117,6 +119,7 @@
     <p class="hilfe">Jede App erscheint als Kachel auf der Startseite der Klasse.</p>
     <input type="hidden" name="id">
     <input type="hidden" name="quelle">
+    <input type="hidden" name="pin_option">
     <label>Woher kommt die App?</label>
     <div class="arten fuenf">
       <label id="art-github"><input type="radio" name="art" value="github" checked>🐙 Von GitHub<span>Link zum Repository einfügen, die Zentrale installiert alles</span></label>
