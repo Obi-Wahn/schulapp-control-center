@@ -38,6 +38,20 @@
     return e;
   }
 
+  // Ein/Aus-Symbol als SVG: Die Zeichen ⏻/⏼ fehlen in vielen Schriften (z. B. auf Android).
+  function einAusSymbol() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'symbol');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const pfad = document.createElementNS(ns, 'path');
+    pfad.setAttribute('d', 'M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0');
+    svg.append(pfad);
+    return svg;
+  }
+
   let toastZeit;
   function toast(text) {
     let t = document.querySelector('.toast');
@@ -130,14 +144,14 @@
     if (app.installiert && app.pin) knoepfe.append(knopf('🔑 Lehrer-PIN', oeffnePin));
     if (app.installiert && app.kann_aktualisieren) {
       const hatNeues = app.version && app.version.aktuell === false;
-      knoepfe.append(knopf('⟳ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
+      knoepfe.append(knopf('↻ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
         hatNeues ? { klasse: 'klein haupt' } : {}));
     }
     if (app.installiert && (app.hat_einstellungen && !app.eigene)) knoepfe.append(knopf('⚙ Einstellungen', oeffneEinstellungen));
     if (app.art === 'server' && app.installiert) knoepfe.append(knopf('Protokoll', oeffneProtokoll));
     if (app.eigene && app.zip) knoepfe.append(knopf('📦 Neue ZIP-Datei hochladen', zipErsetzen));
     if (app.eigene) {
-      knoepfe.append(knopf('✎ Bearbeiten', oeffneEigene));
+      knoepfe.append(knopf('✏️ Bearbeiten', oeffneEigene));
       knoepfe.append(knopf('Entfernen', entfernen, { klasse: 'klein gefahr' }));
     }
 
@@ -200,10 +214,11 @@
     const system = stand.system || {};
     for (const [id, text, titel] of [
       ['neustart-knopf', `↻ ${system.geraet} neu starten`, 'Alle Apps stoppen und das Gerät neu starten'],
-      ['herunterfahren-knopf', `⏼ ${system.geraet} herunterfahren`, 'Alle Apps stoppen und das Gerät ausschalten'],
+      ['herunterfahren-knopf', `${system.geraet} herunterfahren`, 'Alle Apps stoppen und das Gerät ausschalten'],
     ]) {
       $(id).classList.toggle('versteckt', !system.verfuegbar);
-      $(id).textContent = text;
+      if (id === 'herunterfahren-knopf') $(id).replaceChildren(einAusSymbol(), ` ${text}`);
+      else $(id).textContent = text;
       $(id).title = titel;
     }
     selbstZeichnen();
@@ -300,7 +315,7 @@
         if (neu.some((e) => e.zentrale)) zeilen.push('Die Zentrale selbst aktualisierst du mit dem Knopf „Zentrale aktualisieren“ darunter, weil sie dabei neu startet.');
         if (neuApps.length) {
           alle.classList.remove('versteckt');
-          alle.textContent = neuApps.length === 1 ? `⟳ ${neuApps[0].name} aktualisieren` : `⟳ Alle ${neuApps.length} aktualisieren`;
+          alle.textContent = neuApps.length === 1 ? `↻ ${neuApps[0].name} aktualisieren` : `↻ Alle ${neuApps.length} aktualisieren`;
         }
       } else if (!fehler.length && !unklar.length) {
         klasse = 'gut';
@@ -1135,7 +1150,7 @@
         onclick: () => profilAnwenden(p), text: p.name,
       }),
       el('button', { type: 'button', klasse: 'profil-bearbeiten', 'aria-label': `Profil „${p.name}“ bearbeiten`, title: 'Bearbeiten',
-        'data-fokus': `b-${p.id}`, onclick: () => oeffneProfil(p), text: '✎' })));
+        'data-fokus': `b-${p.id}`, onclick: () => oeffneProfil(p), text: '✏️' })));
     const neu = el('button', { type: 'button', klasse: 'profil neu', 'data-fokus': 'neu', onclick: () => oeffneProfil(null),
       text: '＋ Auswahl als Profil speichern', title: 'Die gerade sichtbaren Apps als neues Profil speichern' });
     knoepfe.replaceChildren(alle, ...liste, neu);
