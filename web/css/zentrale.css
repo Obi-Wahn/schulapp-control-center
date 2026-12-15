@@ -120,6 +120,8 @@ button:focus-visible, .knopf:focus-visible, input:focus-visible, select:focus-vi
   outline: 3px solid color-mix(in srgb, var(--akzent) 55%, transparent);
   outline-offset: 2px;
 }
+/* Eingebaute Symbole (SVG), wo Schriftzeichen nicht überall vorhanden sind */
+.symbol { width: 1em; height: 1em; vertical-align: -0.14em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 button:disabled { opacity: .5; cursor: default; }
 button.haupt, .knopf.haupt { background: var(--akzent); color: var(--akzent-text); border-color: var(--akzent); }
 button.haupt:hover, .knopf.haupt:hover { filter: brightness(1.07); }
