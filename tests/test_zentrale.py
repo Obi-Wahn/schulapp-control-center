@@ -432,11 +432,30 @@ class ReleaseProgrammTest(unittest.TestCase):
         os.makedirs(os.path.join(ordner, "daten"))
         with open(os.path.join(ordner, "daten", "tafel.db"), "w") as d:
             d.write("Daten")
-        with gh:
+        with gh as holen:
             self.assertTrue(aktualisieren.vergleich(app, ordner, frisch=True)["aktuell"])
-            aktualisieren.aktualisieren(app, ordner)
+            self.assertEqual(aktualisieren.schon_aktuell(app, ordner), "v1.2.0")
+            text = aktualisieren.aktualisieren(app, ordner)
+        # Schon aktuell: nichts heruntergeladen
+        self.assertIn("Schon auf dem neuesten Stand (v1.2.0)", text)
+        self.assertFalse([a for a in holen.call_args_list if a.args[0].startswith("https://dl/")])
         with open(os.path.join(ordner, "daten", "tafel.db")) as d:
             self.assertEqual(d.read(), "Daten")
+        # Über den Knopf „Aktualisieren“: App läuft weiter, kein Download
+        with gh as holen, mock.patch.object(z.prozesse, "laeuft", return_value=True), \
+                mock.patch.object(z.prozesse, "stoppen") as stoppen, \
+                mock.patch.object(threading, "Thread", side_effect=lambda target, daemon: mock.Mock(start=target)):
+            z.aktualisieren(app_id)
+        stoppen.assert_not_called()
+        self.assertFalse([a for a in holen.call_args_list if a.args[0].startswith("https://dl/")])
+        self.assertIn("Schon auf dem neuesten Stand", z.auftraege[app_id]["text"])
+        self.assertTrue(z.versionen[app_id]["aktuell"])
+        # Fehlt das Programm, wird doch wieder heruntergeladen
+        os.remove(os.path.join(ordner, paket))
+        with gh:
+            self.assertIsNone(aktualisieren.schon_aktuell(app, ordner))
+            self.assertIn("eingespielt", aktualisieren.aktualisieren(app, ordner))
+        self.assertTrue(os.path.isfile(os.path.join(ordner, paket)))
 
     def test_paket_mit_mehreren_programmen(self):
         if sys.platform.startswith("win"):
@@ -1390,6 +1409,12 @@ class SelbstUpdateTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(basis, ".git")))
         stand = json.loads(dateien.lesen(os.path.join(basis, aktualisieren.STAND_DATEI)))
         self.assertEqual(stand["sha"], sha)
+        # Gleicher Stand noch einmal: kein zweiter Download
+        abrufe.clear()
+        with mock.patch.object(aktualisieren, "_holen", side_effect=holen):
+            text = aktualisieren.aktualisieren(server.SELBST, basis)
+        self.assertIn("Schon auf dem neuesten Stand (abc1234)", text)
+        self.assertFalse([u for u in abrufe if "/zipball/" in u])
 
         # Danach kennt die Zentrale ihren Stand: kein zweites Update, kein Neustart
         z2 = self.zentrale_in(basis)

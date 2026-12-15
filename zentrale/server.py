@@ -280,6 +280,13 @@ class Zentrale:
             raise ValueError("Die App ist noch nicht installiert.")
 
         def arbeit(melden):
+            # Erst nachsehen, ob es überhaupt etwas Neues gibt: Dann muss die App
+            # weder gestoppt noch neu heruntergeladen werden.
+            melden("Frage GitHub nach dem neuesten Stand …")
+            version = aktualisieren.schon_aktuell(app, ordner)
+            if version:
+                self.versionen[app_id] = dict(aktualisieren.vergleich(app, ordner), geprueft=time.time())
+                return aktualisieren.schon_aktuell_text(version)
             lief = self.prozesse.laeuft(app_id)
             if lief:
                 melden("Stoppe die App …")

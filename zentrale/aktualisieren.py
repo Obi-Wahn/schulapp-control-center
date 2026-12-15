@@ -346,6 +346,50 @@ def vergleich(app, ordner, frisch=False):
     return ergebnis
 
 
+def _gleicher_stand(app, ordner, installiert, neu):
+    """Ob der installierte Stand (ohne git) schon der neueste von GitHub ist.
+
+    Nur wenn die Zentrale das sicher weiß: Bei unbekanntem Stand oder fehlendem
+    Programm wird wie bisher heruntergeladen.
+    """
+    installiert = installiert or {}
+    if installiert.get("sha"):
+        gleich = installiert["sha"] == neu.get("sha")
+    elif installiert.get("version") not in (None, "", "unbekannt"):
+        gleich = installiert["version"] == neu["version"]
+    else:
+        return False
+    if gleich and app.get("update") == "release_programm":
+        # Programm für diesen Rechner muss da sein (z. B. nach Umzug auf einen Pi)
+        gleich = bool(programm_pfad(ordner)) and installiert.get("paket") in (None, neu.get("paket"))
+    return gleich
+
+
+def schon_aktuell(app, ordner):
+    """Fragt GitHub, ob die installierte App schon aktuell ist. Gibt dann ihre Version zurück, sonst None.
+
+    Lädt nichts herunter. Mit git zählt „git fetch“ die fehlenden Änderungen.
+    """
+    if not app.get("repo") or not app.get("update") or not ordner or not os.path.isdir(ordner):
+        return None
+    if mit_git(ordner):
+        ergebnis = vergleich(app, ordner, frisch=True)
+        if ergebnis.get("aktuell"):
+            return (ergebnis.get("installiert") or {}).get("version") or "aktuell"
+        return None
+    try:
+        neu = neuester_stand(app, frisch=True)
+    except UpdateFehler:
+        return None  # den Fehler meldet gleich das Aktualisieren selbst
+    if _gleicher_stand(app, ordner, installierter_stand(app, ordner), neu):
+        return neu["version"]
+    return None
+
+
+def schon_aktuell_text(version):
+    return f"Schon auf dem neuesten Stand ({version}). Es wurde nichts heruntergeladen."
+
+
 # ---------- Herunterladen und einspielen ----------
 
 def _sicherer_name(name):
@@ -488,6 +532,8 @@ def aktualisieren(app, ordner, melden=lambda text: None):
         return (ergebnis.stdout.strip().splitlines() or ["Fertig."])[-1]
     melden("Frage GitHub nach dem neuesten Stand …")
     neu = neuester_stand(app, frisch=True)
+    if _gleicher_stand(app, ordner, installierter_stand(app, ordner), neu):
+        return schon_aktuell_text(neu["version"])
     melden(f"Lade {neu['version']} herunter …")
     daten = _holen(neu["download"], roh=True, zeitlimit=600)
     os.makedirs(ordner, exist_ok=True)
