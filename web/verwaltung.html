@@ -15,26 +15,33 @@
     <a class="knopf" href="/" target="_blank" rel="noopener">Schüleransicht ↗</a>
     <button id="updates-knopf" type="button">Updates prüfen</button>
     <button id="neu-knopf" type="button" class="haupt">＋ App hinzufügen</button>
-    <button id="sicherung-knopf" type="button">Sicherung</button>
-    <button id="zentrale-knopf" type="button">Zentrale</button>
-    <button id="abmelden-knopf" type="button">Abmelden</button>
+    <details class="menue" id="mehr-menue">
+      <summary class="knopf" aria-label="Weitere Funktionen">☰ Mehr</summary>
+      <div class="menue-liste">
+        <button id="zentrale-knopf" type="button">⚙ Einstellungen der Zentrale</button>
+        <button id="sicherung-knopf" type="button">💾 Sicherung</button>
+        <button id="abmelden-knopf" type="button">Abmelden</button>
+      </div>
+    </details>
   </div>
 </header>
 
 <main class="verwaltung">
-  <section class="hinweisband" aria-label="Adresse für die Klasse">
-    <div>
-      <div class="leise">Startseite für die Klasse</div>
-      <div class="adresse" id="adresse">…</div>
-    </div>
-    <div class="rechts">
-      <button id="alle-stoppen-knopf" type="button" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
-      <button id="beenden-knopf" type="button" title="Alle Apps stoppen und die Zentrale beenden"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Zentrale beenden</button>
-      <button id="neustart-knopf" type="button" class="versteckt">↻ Pi neu starten</button>
-      <button id="herunterfahren-knopf" type="button" class="versteckt"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Pi herunterfahren</button>
-    </div>
-  </section>
-  <div id="zustand-leiste" class="zustand-leiste versteckt" role="group" aria-label="Zustand des Geräts"></div>
+  <div class="adresszeile" role="group" aria-label="Adresse für die Klasse">
+    <span class="leise">Startseite für die Klasse:</span>
+    <span class="adresse" id="adresse">…</span>
+    <button type="button" class="klein" id="adresse-kopieren" title="Adresse in die Zwischenablage kopieren">⧉ Kopieren</button>
+  </div>
+  <section class="geraet" aria-labelledby="geraet-titel">
+      <h2 id="geraet-titel">Rechner</h2>
+      <div id="zustand-leiste" class="zustand-leiste" role="group" aria-label="Zustand des Geräts"></div>
+      <div class="geraet-knoepfe">
+        <button id="alle-stoppen-knopf" type="button" class="klein" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
+        <button id="beenden-knopf" type="button" class="klein" title="Alle Apps stoppen und die Zentrale beenden"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Zentrale beenden</button>
+        <button id="neustart-knopf" type="button" class="klein versteckt">↻ Pi neu starten</button>
+        <button id="herunterfahren-knopf" type="button" class="klein versteckt"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Pi herunterfahren</button>
+      </div>
+    </section>
   <div id="uebernommen-band" class="meldung warn band versteckt" role="status">
     <span id="uebernommen-text"></span>
     <span class="knoepfe">
@@ -270,7 +277,7 @@
 <!-- Zentrale -->
 <dialog id="zentrale-dialog">
   <form id="zentrale-formular">
-    <h2>Zentrale</h2>
+    <h2>Einstellungen der Zentrale</h2>
     <label for="z-name">Überschrift der Startseite</label>
     <input id="z-name" name="name" maxlength="80" required>
     <label for="z-untertitel">Zeile darunter</label>
