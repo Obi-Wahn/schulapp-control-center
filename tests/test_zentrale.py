@@ -195,6 +195,51 @@ class EigeneAppsTest(unittest.TestCase):
         a = self.konfig.eigene_app_speichern({"art": "link", "name": "Maus Training", "url": "https://a.de"})
         self.assertEqual(a, "maus-training-2")
 
+    def test_eingebaute_app_uebernimmt_selbst_ergaenzte(self):
+        """Das Tastatur-Training war vorher nur über „App hinzufügen“ möglich."""
+        ordner = os.path.join(self.tmp, "apps", "tastatur")
+        os.makedirs(ordner)
+        open(os.path.join(ordner, "Tastatur-Training.html"), "w").close()
+        pfad = os.path.join(self.tmp, "alt.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"port_schema": 2, "reihenfolge": ["tastatur", "maus-training"]},
+                       "apps": {"tastatur": {"sichtbar": False}},
+                       "eigene_apps": [
+                           {"id": "tastatur", "art": "ordner", "name": "Tastatur", "ordner": ordner,
+                            "repo": "Obi-Wahn/Tastatur-Training", "startdatei": "Tastatur-Training.html"},
+                           {"id": "andere", "art": "link", "name": "Andere", "url": "https://a.de"}],
+                       "profile": [{"id": "p", "name": "P", "apps": ["tastatur", "maus-training"]}]}, d)
+        k = konfig.Konfig(pfad)
+        ids = [a["id"] for a in k.alle_apps()]
+        self.assertEqual(ids.count("tastatur-training"), 1)
+        self.assertNotIn("tastatur", ids)
+        self.assertIn("andere", ids)
+        app = k.app("tastatur-training")
+        self.assertFalse(app["eigene"])
+        self.assertEqual(k.app_werte("tastatur-training"), {"sichtbar": False, "ordner": ordner})
+        self.assertEqual(einstellungen.app_ordner(app, k, []), ordner)
+        self.assertEqual(ids[:2], ["tastatur-training", "maus-training"])
+        self.assertEqual(k.profile[0]["apps"], ["tastatur-training", "maus-training"])
+        # gespeichert, beim nächsten Laden ändert sich nichts mehr
+        self.assertEqual(konfig.Konfig(pfad).daten, k.daten)
+
+    def test_von_github_kennt_eingebaute_apps(self):
+        z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z2.json"), suchorte=[])
+        with mock.patch.object(aktualisieren, "repo_erkennen") as erkennen, \
+                self.assertRaisesRegex(ValueError, "Tastatur-Training“ ist schon eingebaut"):
+            z.github_pruefen("https://github.com/Obi-Wahn/Tastatur-Training")
+        erkennen.assert_not_called()
+
+    def test_gleiche_id_wird_eingebaute_app(self):
+        pfad = os.path.join(self.tmp, "alt.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"apps": {"tastatur-training": {"mitstarten": True}},
+                       "eigene_apps": [{"id": "tastatur-training", "art": "ordner", "name": "T",
+                                        "ordner": "/gibt/es/nicht", "repo": "Obi-Wahn/tastatur-training"}]}, d)
+        k = konfig.Konfig(pfad)
+        self.assertEqual([a["id"] for a in k.alle_apps()].count("tastatur-training"), 1)
+        self.assertEqual(k.app_werte("tastatur-training"), {"mitstarten": True})
+
 
 class VonGitHubTest(unittest.TestCase):
     """„App hinzufügen → Von GitHub“: Link einfügen, die Zentrale erkennt und installiert."""
@@ -1152,6 +1197,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.anfrage("/apps/html/start.html"), (200, b"Seite"))
         self.assertEqual(self.anfrage("/apps/html/../../etc/passwd")[0], 404)
         self.assertEqual(self.anfrage("/apps/html/%2e%2e/%2e%2e/etc/passwd")[0], 404)
+
+    def test_tastatur_training_wie_maus_training(self):
+        ordner = os.path.join(self.tmp, "tastatur-training-main")
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "Tastatur-Training.html"), "w") as d:
+            d.write("Tippen")
+        self.zentrale.suchorte = [self.tmp]
+        app = self.zentrale.app("tastatur-training")
+        self.assertEqual((app["art"], app["repo"]), ("statisch", "Obi-Wahn/tastatur-training"))
+        self.assertEqual(self.zentrale.ordner(app), ordner)
+        self.assertEqual(self.zentrale.adresse(app, "localhost"), "/apps/tastatur-training/Tastatur-Training.html")
+        self.assertEqual(self.anfrage("/apps/tastatur-training/Tastatur-Training.html"), (200, b"Tippen"))
 
     def test_statische_app_zwischenspeicher_und_gzip(self):
         import gzip

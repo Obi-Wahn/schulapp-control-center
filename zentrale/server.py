@@ -526,6 +526,9 @@ class Zentrale:
         repo = konfig_modul.repo_aus_text(text)
         if not repo:
             raise ValueError("Bitte den Link zum GitHub-Repository einfügen.")
+        for app in katalog.APPS:
+            if (app.get("repo") or "").lower() == repo.lower():
+                raise ValueError(f"„{app['name']}“ ist schon eingebaut. Installieren geht auf ihrer Karte.")
         try:
             ergebnis = aktualisieren.repo_erkennen(repo)
         except aktualisieren.UpdateFehler as fehler:
