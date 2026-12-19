@@ -1034,7 +1034,7 @@ class PiSystemupdateTest(unittest.TestCase):
         with mock.patch("sys.stderr", new=io.StringIO()):
             self.assertEqual(pi_systemupdate.main(["apt-get", "install", "x"]), 2)
             self.assertEqual(pi_systemupdate.main(["entfernen"]), 2)
-            with mock.patch.object(pi_systemupdate.os, "geteuid", return_value=1000):
+            with mock.patch.object(pi_systemupdate.os, "geteuid", return_value=1000, create=True):
                 self.assertEqual(pi_systemupdate.main(["pruefen"]), 2)
 
     def lauf(self, antworten, aktion):
@@ -1070,7 +1070,8 @@ class PiSystemupdateTest(unittest.TestCase):
         self.assertIn("Dpkg::Options::=--force-confold", upgrade)
         self.assertEqual(befehle[3][-1], "clean")
         self.assertEqual((z["ergebnis"], z["anzahl"], z["neustart_noetig"]), ("ok", 0, True))
-        self.assertEqual(oct(os.stat(os.path.join(self.tmp, "zustand.json")).st_mode & 0o777), "0o644")
+        if os.name == "posix":  # Windows kennt diese Rechte nicht
+            self.assertEqual(oct(os.stat(os.path.join(self.tmp, "zustand.json")).st_mode & 0o777), "0o644")
         # Der Hinweis auf den Neustart bleibt bis zum Neustart (gleiche boot_id) erhalten
         code, _, z = self.lauf([(0, "ok"), (0, "")], "pruefen")
         self.assertTrue(z["neustart_noetig"])

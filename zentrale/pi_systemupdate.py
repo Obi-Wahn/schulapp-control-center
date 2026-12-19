@@ -166,7 +166,7 @@ def main(argumente):
     if len(argumente) != 1 or argumente[0] not in ("pruefen", "installieren"):
         print("Aufruf: schulapp-systemupdate pruefen|installieren", file=sys.stderr)
         return 2
-    if os.geteuid() != 0:
+    if getattr(os, "geteuid", lambda: -1)() != 0:  # unter Windows gibt es kein geteuid
         print("Läuft nur als root (über den Dienst schulapp-systemupdate@…).", file=sys.stderr)
         return 2
     return Lauf().ausfuehren(argumente[0])
