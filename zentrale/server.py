@@ -18,7 +18,7 @@ import urllib.parse
 from http import cookies
 
 from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
-               system, zip_apps)
+               system, systemupdate, zip_apps)
 from .konto import Konto
 from .prozesse import VERDECKT, Prozesse
 
@@ -777,7 +777,8 @@ class Zentrale:
     def system_info(self):
         """Ob die Verwaltung den Rechner neu starten/herunterfahren darf, und wie er heißt."""
         if self._system is None:
-            self._system = {"verfuegbar": system.verfuegbar(), "geraet": system.geraet()}
+            self._system = {"verfuegbar": system.verfuegbar(), "geraet": system.geraet(),
+                            "systemupdate": systemupdate.verfuegbar()}
         return self._system
 
     def geraet_zustand(self):
@@ -803,6 +804,22 @@ class Zentrale:
         # Kurz warten, damit die Antwort noch beim Browser ankommt
         threading.Timer(1.0, self.system_befehl, [aktion]).start()
         return anzahl
+
+    def systemupdate_zustand(self):
+        if not self.system_info().get("systemupdate"):
+            raise ValueError("System-Updates sind auf diesem Rechner nicht eingerichtet (auf dem Raspberry Pi: ./pi-einrichten.sh).")
+        return systemupdate.zustand()
+
+    def systemupdate_starten(self, aktion):
+        """„Prüfen“ oder „Installieren“: startet den Dienst, die Verwaltung fragt danach den Stand ab."""
+        systemupdate.befehl(aktion)  # prüft die Aktion
+        if not self.system_info().get("systemupdate"):
+            raise ValueError("System-Updates sind auf diesem Rechner nicht eingerichtet (auf dem Raspberry Pi: ./pi-einrichten.sh).")
+        laeuft = systemupdate.aktiv()
+        if laeuft:
+            raise ValueError("Es läuft schon eine Prüfung oder Installation. Bitte warten, bis sie fertig ist.")
+        print(f"\n  System-Update über die Verwaltung: {'Installieren' if aktion == 'installieren' else 'Prüfen'}.", flush=True)
+        systemupdate.starten(aktion)
 
     # ---------- Sicherung ----------
 
@@ -1174,6 +1191,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, z.uebersicht(self.host))
             if pfad == "/api/zustand":
                 return self.senden(200, z.geraet_zustand())
+            if pfad == "/api/systemupdate":
+                return self.senden(200, z.systemupdate_zustand())
             if pfad == "/api/sicherung/teile":
                 return self.senden(200, z.sicherung_teile())
             if pfad == "/api/sicherung/herunterladen":
@@ -1261,6 +1280,10 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             m = re.match(r"^/api/system/(herunterfahren|neustarten)$", pfad)
             if m:
                 return self.senden(200, {"gestoppt": z.system_ausschalten(m.group(1))})
+            m = re.match(r"^/api/systemupdate/(pruefen|installieren)$", pfad)
+            if m:
+                z.systemupdate_starten(m.group(1))
+                return self.senden(200, {"ok": True})
             if pfad == "/api/zentrale-aktualisieren":
                 z.zentrale_aktualisieren()
                 return self.senden(200, {"ok": True})
