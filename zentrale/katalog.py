@@ -90,6 +90,21 @@ APPS = [
         "felder": [],
     },
     {
+        "id": "tastatur-training",
+        "name": "Tastatur-Training",
+        "symbol": "⌨️",
+        "beschreibung": "Tasten finden, tippen und Tastenkürzel üben.",
+        "repo": "Obi-Wahn/tastatur-training",
+        "ordnernamen": ["tastatur-training"],
+        "erkennung": "Tastatur-Training.html",
+        # Wie das Maus-Training eine einzige HTML-Datei ohne Server.
+        "art": "statisch",
+        "startseite": "Tastatur-Training.html",
+        "update": "zweig",
+        "geschuetzt": [],
+        "felder": [],
+    },
+    {
         "id": "scratch-anleitungen",
         "name": "Scratch-Anleitungen",
         "symbol": "🐱",

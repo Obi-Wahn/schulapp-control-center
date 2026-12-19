@@ -62,6 +62,7 @@ class Konfig:
             self.daten = daten
             geaendert = self._ports_umziehen(gelesen)
             geaendert = self._alte_pin_optionen(daten) or geaendert
+            geaendert = self._eingebaute_uebernehmen(daten) or geaendert
             if geaendert:
                 self.speichern()
 
@@ -74,6 +75,51 @@ class Konfig:
                 del werte["pin_option"]
                 geaendert = True
         return geaendert
+
+    @staticmethod
+    def _eingebaute_uebernehmen(daten):
+        """Selbst ergänzte Apps, die inzwischen eingebaut sind, gehen in der eingebauten auf.
+
+        Erkannt an der ID oder am GitHub-Repository (z. B. das Tastatur-Training,
+        das vorher über „App hinzufügen“ kam). Ordner, Sichtbarkeit, Mitstarten,
+        Reihenfolge und Profile gehen auf die eingebaute App über.
+        """
+        nach_repo = {a["repo"].lower(): a for a in katalog.APPS if a.get("repo")}
+        behalten, umbenannt = [], {}
+        for eigene in daten["eigene_apps"]:
+            eingebaut = katalog.NACH_ID.get(eigene.get("id")) or nach_repo.get(str(eigene.get("repo") or "").lower())
+            if not eingebaut:
+                behalten.append(eigene)
+                continue
+            alt_id, neu_id = eigene.get("id"), eingebaut["id"]
+            werte = daten["apps"].pop(alt_id, None) if alt_id != neu_id else daten["apps"].get(neu_id)
+            werte = dict(werte) if isinstance(werte, dict) else {}
+            ordner = eigene.get("ordner")
+            if ordner and not werte.get("ordner") and einstellungen.ist_app_ordner(eingebaut, ordner):
+                werte["ordner"] = ordner
+            vorhandene = daten["apps"].get(neu_id) if alt_id != neu_id else None
+            if isinstance(vorhandene, dict):
+                werte = dict(werte, **vorhandene)
+            daten["apps"][neu_id] = werte
+            umbenannt[alt_id] = neu_id
+        if not umbenannt:
+            return False
+        daten["eigene_apps"] = behalten
+
+        def ersetzen(liste):
+            neu = []
+            for app_id in liste:
+                app_id = umbenannt.get(app_id, app_id)
+                if app_id not in neu:
+                    neu.append(app_id)
+            return neu
+
+        if isinstance(daten["zentrale"].get("reihenfolge"), list):
+            daten["zentrale"]["reihenfolge"] = ersetzen(daten["zentrale"]["reihenfolge"])
+        for profil in daten["profile"]:
+            if isinstance(profil.get("apps"), list):
+                profil["apps"] = ersetzen(profil["apps"])
+        return True
 
     def _ports_umziehen(self, gelesen):
         """Ältere Einstellungen: Port der Zentrale von 8070 auf 8000.
