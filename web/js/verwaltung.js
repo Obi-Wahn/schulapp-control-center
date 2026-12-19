@@ -9,6 +9,8 @@
   // „Updates prüfen“: Startzeit der eigenen Prüfung (Serverzeit) und die Apps von „Alle aktualisieren“
   let pruefungStart = null;
   let alleAktualisieren = null;
+  let offenesMenue = null; // ID der App, deren Menü „⋯“ offen ist (überlebt das Neuzeichnen)
+  let ausblendenZeit = null;
 
   // ---------- Hilfen ----------
 
@@ -128,7 +130,6 @@
     } else if (app.art === 'server') {
       if (laeuft) {
         knoepfe.append(knopf('■ Stoppen', (a) => aktion(a, 'stoppen')));
-        knoepfe.append(knopf('↻ Neu starten', (a) => aktion(a, 'neustarten')));
       } else if (app.zustand.zustand !== 'extern') {
         knoepfe.append(knopf('▶ Starten', (a) => aktion(a, 'starten'), { klasse: 'klein haupt' }));
       }
@@ -142,17 +143,32 @@
     }
     if (app.installiert && app.hat_passwort) knoepfe.append(knopf('🔑 Lehrer-Passwort', oeffnePasswort));
     if (app.installiert && app.pin) knoepfe.append(knopf('🔑 Lehrer-PIN', oeffnePin));
-    if (app.installiert && app.kann_aktualisieren) {
-      const hatNeues = app.version && app.version.aktuell === false;
-      knoepfe.append(knopf('↻ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'),
-        hatNeues ? { klasse: 'klein haupt' } : {}));
-    }
-    if (app.installiert && (app.hat_einstellungen && !app.eigene)) knoepfe.append(knopf('⚙ Einstellungen', oeffneEinstellungen));
-    if (app.art === 'server' && app.installiert) knoepfe.append(knopf('Protokoll', oeffneProtokoll));
-    if (app.eigene && app.zip) knoepfe.append(knopf('📦 Neue ZIP-Datei hochladen', zipErsetzen));
+    const hatNeues = app.installiert && app.kann_aktualisieren && app.version && app.version.aktuell === false;
+    if (hatNeues) knoepfe.append(knopf('↻ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …'), { klasse: 'klein haupt' }));
+
+    // Seltener Gebrauchtes im Menü „⋯“, immer in derselben Reihenfolge
+    const eintrag = (beschriftung, aktion, extra) => el('button', Object.assign({
+      type: 'button', text: beschriftung, disabled: auftragLaeuft,
+      onclick: (e) => { e.target.closest('details').open = false; offenesMenue = null; aktion(app); },
+    }, extra || {}));
+    const menue = [];
+    if (app.installiert && app.art === 'server' && laeuft) menue.push(eintrag('↻ Neu starten', (a) => aktion(a, 'neustarten')));
+    if (app.installiert && app.kann_aktualisieren && !hatNeues) menue.push(eintrag('↻ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …')));
+    if (app.installiert && (app.hat_einstellungen && !app.eigene)) menue.push(eintrag('⚙ Einstellungen', oeffneEinstellungen));
+    if (app.art === 'server' && app.installiert) menue.push(eintrag('📄 Protokoll', oeffneProtokoll));
+    if (app.eigene && app.zip) menue.push(eintrag('📦 Neue ZIP-Datei hochladen', zipErsetzen));
     if (app.eigene) {
-      knoepfe.append(knopf('✏️ Bearbeiten', oeffneEigene));
-      knoepfe.append(knopf('Entfernen', entfernen, { klasse: 'klein gefahr' }));
+      menue.push(eintrag('✏️ Bearbeiten', oeffneEigene));
+      menue.push(el('hr'));
+      menue.push(eintrag('Entfernen', entfernen, { klasse: 'gefahr' }));
+    }
+    if (menue.length) {
+      knoepfe.append(el('details', {
+        klasse: 'menue', 'data-app': app.id, open: offenesMenue === app.id,
+        ontoggle: (e) => { if (e.target.open) offenesMenue = app.id; else if (offenesMenue === app.id) offenesMenue = null; },
+      },
+      el('summary', { klasse: 'knopf', title: 'Weitere Funktionen', 'aria-label': `Weitere Funktionen für ${app.name}`, text: '⋯ Mehr' }),
+      el('div', { klasse: 'menue-liste' }, ...menue)));
     }
 
     const zusatz = el('div', { klasse: 'zusatz' });
@@ -203,8 +219,9 @@
     const adresse = stand.zentrale.adresse || (lokal ? '' : location.origin + '/');
     $('adresse').textContent = adresse
       ? adresse.replace(/\/$/, '')
-      : 'Adresse im Schulnetz nicht erkannt. Bitte unter „Zentrale“ eine feste Adresse eintragen.';
+      : 'Adresse im Schulnetz nicht erkannt. Bitte unter „Mehr“ → „Einstellungen der Zentrale“ eine feste Adresse eintragen.';
     $('adresse').classList.toggle('fehlt', !adresse);
+    $('adresse-kopieren').classList.toggle('versteckt', !adresse);
     const alte = stand.uebernommen || [];
     $('uebernommen-band').classList.toggle('versteckt', !alte.length);
     $('uebernommen-text').textContent = alte.length === 1
@@ -351,6 +368,18 @@
     }
     band.className = `meldung band ${klasse}`;
     $('updates-titel').textContent = titel;
+    // Erfolgsmeldungen („Fertig …“, „Alles aktuell …“) verschwinden nach ein paar Sekunden von selbst
+    if (klasse === 'gut' && !ausblendenZeit) {
+      ausblendenZeit = setTimeout(() => {
+        ausblendenZeit = null;
+        pruefungStart = null;
+        alleAktualisieren = null;
+        zeichnen();
+      }, 8000);
+    } else if (klasse !== 'gut' && ausblendenZeit) {
+      clearTimeout(ausblendenZeit);
+      ausblendenZeit = null;
+    }
     $('updates-liste').replaceChildren(...zeilen.map((z) => el('li', { text: z })));
   }
 
@@ -363,6 +392,8 @@
     try {
       await api('/api/alle-aktualisieren', {});
       alleAktualisieren = namen.map((a) => a.id);
+      clearTimeout(ausblendenZeit);
+      ausblendenZeit = null;
     } catch (e) { toast(e.message); }
     await laden();
     zeichnen();
@@ -1243,9 +1274,8 @@
     if (w.laufzeit) eintrag('⏱', `${g} läuft seit`, dauer(w.laufzeit.sekunden), '', `Die Zentrale läuft seit ${dauer(daten.zentrale_seit)}.`);
     if (w.strom) eintrag('⚡', 'Strom', w.strom.stufe ? w.strom.text : 'in Ordnung', w.strom.stufe,
       w.strom.stufe ? 'Das Netzteil liefert zu wenig Strom. Für den Pi 4 das offizielle Netzteil mit 5,1 V / 3 A nehmen.' : w.strom.text);
-    const leiste = $('zustand-leiste');
-    leiste.replaceChildren(...eintraege);
-    leiste.classList.toggle('versteckt', !eintraege.length);
+    $('geraet-titel').textContent = g === 'Pi' ? 'Raspberry Pi' : 'Dieser Rechner';
+    $('zustand-leiste').replaceChildren(...eintraege);
   }
 
   // ---------- Sicherung ----------
@@ -1380,6 +1410,20 @@
   });
 
   $('neu-knopf').addEventListener('click', () => oeffneEigene(null));
+  // Adresse kopieren. Ohne HTTPS (z. B. http://192.168…) gibt es navigator.clipboard nicht, dann der alte Weg.
+  $('adresse-kopieren').addEventListener('click', async () => {
+    const text = $('adresse').textContent;
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      const feld = el('textarea', { readonly: true, style: 'position:fixed;opacity:0' });
+      feld.value = text;
+      document.body.append(feld);
+      feld.select();
+      try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+      feld.remove();
+    }
+    toast(ok ? 'Adresse kopiert.' : 'Kopieren ging nicht. Bitte die Adresse markieren und kopieren.');
+  });
   $('sicherung-knopf').addEventListener('click', oeffneSicherung);
   $('alle-stoppen-knopf').addEventListener('click', alleStoppen);
   $('beenden-knopf').addEventListener('click', zentraleBeenden);
@@ -1396,6 +1440,8 @@
       const antwort = await api('/api/versionen', {});
       pruefungStart = antwort.pruefung.start;
       alleAktualisieren = null;
+      clearTimeout(ausblendenZeit);
+      ausblendenZeit = null;
     } catch (e) { toast(e.message); return; }
     await laden();
     zeichnen();
@@ -1415,6 +1461,19 @@
   $('abmelden-knopf').addEventListener('click', async () => {
     try { await api('/api/abmelden', {}); } catch (e) { /* egal */ }
     location.reload();
+  });
+  // Menüs schließen: nach einem Klick im Menü, bei Klick daneben und mit Esc
+  for (const knopf of document.querySelectorAll('#mehr-menue .menue-liste button')) {
+    knopf.addEventListener('click', () => { $('mehr-menue').open = false; });
+  }
+  const menueSchliessen = (ausser) => {
+    for (const m of document.querySelectorAll('details.menue[open]')) if (!m.contains(ausser)) m.open = false;
+  };
+  document.addEventListener('click', (e) => menueSchliessen(e.target));
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const offen = document.querySelector('details.menue[open]');
+    if (offen) { offen.open = false; offen.querySelector('summary').focus(); }
   });
   for (const knopf of document.querySelectorAll('[data-schliessen]')) {
     knopf.addEventListener('click', () => knopf.closest('dialog').close());

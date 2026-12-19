@@ -21,7 +21,7 @@ Die Ports gehen in Hunderterschritten, die zweite Ziffer ist die Nummer der App.
 
 Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen, ohne Programmieren (siehe unten).
 
-![Verwaltung: Für jede App Zustand, Port, Version und Knöpfe zum Stoppen, Neustarten, für den Admin-Bereich, zum Aktualisieren, für Einstellungen und Protokoll. Rechts die Schalter „Für Schüler sichtbar“ und „Mitstarten“.](docs/bilder/verwaltung.png)
+![Verwaltung: oben die Adresse für die Klasse mit Knopf „Kopieren“ und ein Kasten mit den Werten des Raspberry Pi und den Aus-Knöpfen. Darunter Unterrichtsprofile und je App Zustand, Version und die wichtigsten Knöpfe, der Rest im Menü „Mehr“. Rechts die Schalter „Für Schüler sichtbar“ und „Mitstarten“.](docs/bilder/verwaltung.png)
 
 *Die Verwaltung am Lehrer-PC: jede App mit Zustand, Version und allen Knöpfen an einem Ort.*
 
@@ -91,9 +91,13 @@ Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sic
 
 ## Die Verwaltung
 
-Oben zeigt eine Zeile den **Zustand des Geräts** (alle 10 Sekunden frisch): CPU-Temperatur, Auslastung, freier Arbeitsspeicher, freier Platz (auf dem Pi: SD-Karte) und wie lange das Gerät schon läuft. Auf dem Raspberry Pi kommt die Stromversorgung dazu. Wird es kritisch, färbt sich der Wert orange oder rot: ab 70 °C (ab 80 °C rot), unter 1 GB freiem Platz, bei weniger als 10 % freiem Arbeitsspeicher und wenn das Netzteil zu wenig Strom liefert. Unter Windows und macOS fehlt die Temperatur, weil sie dort nur mit Zusatzprogrammen lesbar ist.
+Oben in der Kopfleiste stehen **Schüleransicht**, **Updates prüfen** und **＋ App hinzufügen**. Seltener Gebrauchtes liegt im Menü **☰ Mehr**: **Einstellungen der Zentrale**, **Sicherung** und **Abmelden**.
 
-Je App gibt es:
+Darunter steht in einer schmalen Zeile die Adresse der **Startseite für die Klasse** mit dem Knopf **⧉ Kopieren**. Es folgt ein Kasten für das Gerät (auf dem Pi „Raspberry Pi“) mit seinem **Zustand** (alle 10 Sekunden frisch) und den Knöpfen **Alle stoppen**, **Zentrale beenden** und, wo erlaubt, **Pi neu starten** und **Pi herunterfahren**. Zum Zustand gehören CPU-Temperatur, Auslastung, freier Arbeitsspeicher, freier Platz (auf dem Pi: SD-Karte) und wie lange das Gerät schon läuft. Auf dem Raspberry Pi kommt die Stromversorgung dazu. Wird es kritisch, färbt sich der Wert orange oder rot: ab 70 °C (ab 80 °C rot), unter 1 GB freiem Platz, bei weniger als 10 % freiem Arbeitsspeicher und wenn das Netzteil zu wenig Strom liefert. Unter Windows und macOS fehlt die Temperatur, weil sie dort nur mit Zusatzprogrammen lesbar ist.
+
+Danach folgen Meldungen (z. B. von **Updates prüfen**; Erfolgsmeldungen verschwinden nach ein paar Sekunden von selbst), die Unterrichtsprofile und die Apps.
+
+Je App gibt es die wichtigsten Knöpfe direkt auf der Karte (Starten oder Stoppen, Admin-Bereich, Lehrer-Passwort bzw. Lehrer-PIN und **Aktualisieren**, sobald es etwas Neues gibt). Alles andere steht im Menü **⋯ Mehr** der Karte, immer in derselben Reihenfolge: Neu starten, Aktualisieren, Einstellungen, Protokoll, bei selbst ergänzten Apps Bearbeiten und Entfernen. Im Einzelnen:
 
 - **Zustand:** läuft, gestoppt, abgebrochen, nicht installiert. „Läuft, aber nicht über die Zentrale gestartet“ heißt: Die App wurde von Hand gestartet. Sie erscheint trotzdem auf der Startseite, lässt sich aber nur in ihrem eigenen Fenster beenden.
 - **Starten, Stoppen, Neu starten.**
@@ -112,13 +116,13 @@ Je App gibt es:
 
 **Unterrichtsprofile** über den Apps: Ein Profil merkt sich, welche Apps die Klasse sehen soll, z. B. „Scratch-AG“ nur mit Scratch-Anleitungen und Maus-Training oder „Geschichte 7b“ nur mit der Zeitstrahl-Werkstatt. Ein Klick auf das Profil blendet genau diese Apps ein und alle anderen aus, ohne etwas zu stoppen. Die Startseite der Klasse zeigt die Änderung nach spätestens zehn Sekunden. **＋ Auswahl als Profil speichern** übernimmt die gerade sichtbaren Apps, ✎ ändert oder löscht ein Profil. Auf Wunsch startet ein Profil gestoppte Apps gleich mit. **Alle zeigen** blendet wieder alles ein. Das gerade passende Profil ist farbig hervorgehoben.
 
-<img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
+<img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Einstellungen der Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
 
-Unter **Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite, ein neues Passwort und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
+Unter **☰ Mehr → Einstellungen der Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite, ein neues Passwort und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
 
 ## Sicherung und Wiederherstellung
 
-**Sicherung** oben in der Verwaltung sichert Einstellungen und Daten als eine ZIP-Datei auf dem Gerät, an dem du gerade sitzt. Läuft die Zentrale auf dem Raspberry Pi, liegt die Sicherung damit nicht auf dessen SD-Karte.
+**☰ Mehr → Sicherung** in der Verwaltung sichert Einstellungen und Daten als eine ZIP-Datei auf dem Gerät, an dem du gerade sitzt. Läuft die Zentrale auf dem Raspberry Pi, liegt die Sicherung damit nicht auf dessen SD-Karte.
 
 Alle Teile sind angehakt. Wer nur eine oder zwei Apps sichern will, hakt die anderen ab.
 
