@@ -238,6 +238,8 @@
       else $(id).textContent = text;
       $(id).title = titel;
     }
+    $('systemupdate-knopf').classList.toggle('versteckt', !system.systemupdate);
+    if (system.systemupdate && !suGeladen) { suGeladen = true; systemupdateLaden(); }
     selbstZeichnen();
     updatesZeichnen();
     profileZeichnen();
@@ -506,6 +508,125 @@
     }
     document.body.replaceChildren(seite);
     return seite;
+  }
+
+  // ---------- System-Updates des Pi (apt, über den Dienst schulapp-systemupdate) ----------
+
+  let suGeladen = false;
+  let suStand = null;
+  let suTakt = null;
+
+  function zeitpunkt(sekunden) {
+    if (!sekunden) return '';
+    const d = new Date(sekunden * 1000);
+    const heute = new Date().toDateString() === d.toDateString();
+    const uhr = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    return heute ? `heute um ${uhr} Uhr` : `am ${d.toLocaleDateString('de-DE')} um ${uhr} Uhr`;
+  }
+
+  function systemupdateKnopfZeichnen() {
+    const z = suStand;
+    let text = 'System-Updates';
+    if (z && z.laeuft === 'installieren') text += ' (installiere …)';
+    else if (z && z.laeuft) text += ' (prüfe …)';
+    else if (z && z.neustart_noetig) text += ' (Neustart nötig)';
+    else if (z && z.anzahl) text += ` (${z.anzahl})`;
+    $('systemupdate-knopf-text').textContent = text;
+    $('systemupdate-knopf').classList.toggle('hinweis', !!(z && (z.neustart_noetig || z.anzahl)));
+  }
+
+  function systemupdateZeichnen() {
+    const z = suStand || {};
+    const geraet = (stand && stand.system && stand.system.geraet) || 'Pi';
+    $('systemupdate-titel').textContent = `System-Updates für den ${geraet}`;
+    const status = $('systemupdate-status');
+    let art = 'info';
+    let text;
+    if (z.laeuft === 'pruefen') text = 'Prüfe, was es Neues gibt … Das dauert meist unter einer Minute.';
+    else if (z.laeuft === 'installieren') {
+      text = z.zu_installieren
+        ? `Installiere … ${Math.min(z.eingerichtet, z.zu_installieren)} von ${z.zu_installieren} Paketen eingerichtet.`
+        : 'Installiere … Zuerst werden die Paketlisten geladen.';
+    } else if (z.ergebnis === 'fehler') { art = 'fehler'; text = z.meldung || 'Das hat nicht geklappt.'; }
+    else if (z.anzahl === null || z.anzahl === undefined) text = 'Noch nicht geprüft. „Prüfen“ lädt die Paketlisten und zeigt, was neu ist. Dabei wird noch nichts installiert.';
+    else if (z.anzahl === 0) {
+      art = 'gut';
+      text = z.aktion === 'installieren' && z.ende && z.ende >= (z.geprueft || 0)
+        ? `Fertig installiert ${zeitpunkt(z.ende)}. Das System ist auf dem neuesten Stand.`
+        : `Alles aktuell (geprüft ${zeitpunkt(z.geprueft)}).`;
+    } else {
+      art = 'warn';
+      text = `${z.anzahl} ${z.anzahl === 1 ? 'Paket ist' : 'Pakete sind'} neu (geprüft ${zeitpunkt(z.geprueft)}).`;
+    }
+    if (!z.laeuft && z.neustart_noetig) {
+      art = 'warn';
+      text += ` Damit Kernel und Firmware wirken, muss der ${geraet} neu starten.`;
+    }
+    status.className = `meldung ${art}`;
+    status.textContent = text;
+
+    const fortschritt = $('systemupdate-fortschritt');
+    fortschritt.classList.toggle('versteckt', !z.laeuft);
+    if (z.laeuft === 'installieren' && z.zu_installieren) {
+      fortschritt.max = z.zu_installieren;
+      fortschritt.value = Math.min(z.eingerichtet, z.zu_installieren);
+    } else fortschritt.removeAttribute('value');
+
+    const pakete = z.laeuft ? [] : (z.pakete || []);
+    $('systemupdate-liste-box').classList.toggle('versteckt', !pakete.length);
+    $('systemupdate-liste-titel').textContent = `Neue Pakete anzeigen (${pakete.length})`;
+    $('systemupdate-liste').replaceChildren(...pakete.map((p) => el('li', {}, p.name, ' ',
+      el('span', { klasse: 'leise', text: p.alt ? `${p.alt} → ${p.neu}` : `neu: ${p.neu}` }))));
+
+    $('systemupdate-warnung').classList.toggle('versteckt', !(z.laeuft === 'installieren' || (!z.laeuft && z.anzahl)));
+    $('systemupdate-pruefen').disabled = !!z.laeuft;
+    $('systemupdate-pruefen').textContent = z.laeuft === 'pruefen' ? 'Prüfe …' : 'Prüfen';
+    const installieren = $('systemupdate-installieren');
+    installieren.classList.toggle('versteckt', !(z.laeuft === 'installieren' || (!z.laeuft && z.anzahl)));
+    installieren.disabled = !!z.laeuft;
+    installieren.textContent = z.laeuft === 'installieren' ? 'Installiere …' : `${z.anzahl || ''} ${z.anzahl === 1 ? 'Paket' : 'Pakete'} installieren`.trim();
+    const neustart = $('systemupdate-neustart');
+    neustart.classList.toggle('versteckt', !(!z.laeuft && z.neustart_noetig && stand && stand.system && stand.system.verfuegbar));
+    neustart.textContent = `↻ ${geraet} neu starten`;
+
+    const pre = $('systemupdate-protokoll');
+    const unten = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = z.protokoll || 'Noch keine Ausgaben.';
+    if (unten) pre.scrollTop = pre.scrollHeight;
+  }
+
+  async function systemupdateLaden() {
+    try { suStand = await api('/api/systemupdate'); } catch (e) {
+      if ($('systemupdate-dialog').open) toast(e.message);
+      return;
+    }
+    systemupdateKnopfZeichnen();
+    if ($('systemupdate-dialog').open) systemupdateZeichnen();
+    clearTimeout(suTakt);
+    // Während etwas läuft, alle 2 Sekunden nachsehen (im offenen Fenster), sonst gar nicht
+    if (suStand.laeuft) suTakt = setTimeout(systemupdateLaden, $('systemupdate-dialog').open ? 2000 : 15000);
+  }
+
+  async function systemupdateStarten(aktion) {
+    if (aktion === 'installieren') {
+      const geraet = (stand && stand.system && stand.system.geraet) || 'Pi';
+      const frage = `${suStand.anzahl} ${suStand.anzahl === 1 ? 'Paket' : 'Pakete'} jetzt installieren?\n\n`
+        + `Das kann eine Weile dauern, der ${geraet} ist währenddessen langsamer. Bitte nicht während des Unterrichts `
+        + 'und den Strom erst trennen, wenn die Installation fertig ist.';
+      if (!confirm(frage)) return;
+    }
+    try { await api(`/api/systemupdate/${aktion}`, {}); } catch (e) { toast(e.message); return; }
+    suStand = Object.assign({}, suStand, { laeuft: aktion, eingerichtet: 0, zu_installieren: 0 });
+    systemupdateKnopfZeichnen();
+    systemupdateZeichnen();
+    clearTimeout(suTakt);
+    suTakt = setTimeout(systemupdateLaden, 1500);
+  }
+
+  function oeffneSystemupdate() {
+    systemupdateZeichnen();
+    $('systemupdate-dialog').showModal();
+    systemupdateLaden();
   }
 
   async function systemAusschalten(aktion) {
@@ -1428,6 +1549,10 @@
   $('alle-stoppen-knopf').addEventListener('click', alleStoppen);
   $('beenden-knopf').addEventListener('click', zentraleBeenden);
   $('neustart-knopf').addEventListener('click', () => systemAusschalten('neustarten'));
+  $('systemupdate-knopf').addEventListener('click', oeffneSystemupdate);
+  $('systemupdate-pruefen').addEventListener('click', () => systemupdateStarten('pruefen'));
+  $('systemupdate-installieren').addEventListener('click', () => systemupdateStarten('installieren'));
+  $('systemupdate-neustart').addEventListener('click', () => { $('systemupdate-dialog').close(); systemAusschalten('neustarten'); });
   $('herunterfahren-knopf').addEventListener('click', () => systemAusschalten('herunterfahren'));
   $('uebernommen-stoppen').addEventListener('click', alleStoppen);
   $('uebernommen-ok').addEventListener('click', async () => {

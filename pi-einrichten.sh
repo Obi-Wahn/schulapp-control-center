@@ -12,7 +12,10 @@
 #   3. Verwaltung im Schulnetz erlauben (auf Wunsch)
 #   4. „Pi neu starten“ und „Pi herunterfahren“ in der Verwaltung erlauben (auf Wunsch):
 #      eine sudo-Regel, die dem Benutzer genau diese zwei Befehle ohne Passwort erlaubt
-#   5. Dienst „schulapp-zentrale“ anlegen, der beim Hochfahren startet
+#   5. „System-Updates“ in der Verwaltung erlauben (auf Wunsch): ein festes Hilfsprogramm
+#      in /usr/local/sbin, ein systemd-Dienst dafür und eine sudo-Regel, die nur das
+#      Starten dieses Dienstes (Prüfen oder Installieren) ohne Passwort erlaubt
+#   6. Dienst „schulapp-zentrale“ anlegen, der beim Hochfahren startet
 set -e
 cd "$(dirname "$0")"
 ORDNER="$(pwd)"
@@ -21,6 +24,9 @@ DIENST_DATEI="/etc/systemd/system/$DIENST.service"
 BENUTZER="$(id -un)"
 SUDO_REGEL=/etc/sudoers.d/schulapp-zentrale
 SYSTEMCTL=/usr/bin/systemctl
+UPDATE_HELFER=/usr/local/sbin/schulapp-systemupdate
+UPDATE_DIENST_DATEI=/etc/systemd/system/schulapp-systemupdate@.service
+UPDATE_REGEL=/etc/sudoers.d/schulapp-systemupdate
 # Node.js-Hauptversion von NodeSource (aktuelle LTS). Debian 13 bringt nur Node 20 mit,
 # das vom Node-Projekt seit April 2026 nicht mehr gepflegt wird.
 NODE_VERSION=24
@@ -76,20 +82,20 @@ fi
 
 if [ "$1" = "--entfernen" ]; then
     sudo systemctl disable --now "$DIENST" 2>/dev/null || true
-    sudo rm -f "$DIENST_DATEI" "$SUDO_REGEL"
+    sudo rm -f "$DIENST_DATEI" "$SUDO_REGEL" "$UPDATE_REGEL" "$UPDATE_DIENST_DATEI" "$UPDATE_HELFER"
     sudo systemctl daemon-reload
-    echo "Der Autostart ist abgeschaltet, Neustart und Herunterfahren aus der Verwaltung auch. Die Zentrale lässt sich weiter mit ./starten-linux.sh starten."
+    echo "Der Autostart ist abgeschaltet, Neustart, Herunterfahren und System-Updates aus der Verwaltung auch. Die Zentrale lässt sich weiter mit ./starten-linux.sh starten."
     exit 0
 fi
 
 echo
-echo "== 1/5  Programme installieren (python3, python3-venv, git, Node.js $NODE_VERSION)"
+echo "== 1/6  Programme installieren (python3, python3-venv, git, Node.js $NODE_VERSION)"
 sudo apt-get update -q
 sudo apt-get install -y python3 python3-venv git ca-certificates curl gnupg
 node_installieren
 
 echo
-echo "== 2/5  Passwort der Verwaltung"
+echo "== 2/6  Passwort der Verwaltung"
 if python3 -c "import json,sys; d=json.load(open('zentrale-einstellungen.json')); sys.exit(0 if d.get('zentrale',{}).get('passwort') else 1)" 2>/dev/null; then
     echo "Ist schon festgelegt. Ändern: python3 starten.py --passwort"
 else
@@ -97,7 +103,7 @@ else
 fi
 
 echo
-echo "== 3/5  Verwaltung auch von anderen Geräten (z. B. dem Lehrer-Laptop) erreichbar machen?"
+echo "== 3/6  Verwaltung auch von anderen Geräten (z. B. dem Lehrer-Laptop) erreichbar machen?"
 echo "Ohne Bildschirm am Pi ist das nötig. Die Verwaltung bleibt durch das Passwort geschützt."
 printf "Erlauben? [J/n] "
 read -r ANTWORT || ANTWORT=""
@@ -108,7 +114,7 @@ case "$ANTWORT" in
 esac
 
 echo
-echo "== 4/5  Pi aus der Verwaltung neu starten und herunterfahren?"
+echo "== 4/6  Pi aus der Verwaltung neu starten und herunterfahren?"
 echo "Dann gibt es in der Verwaltung die Knöpfe „Pi neu starten“ und „Pi herunterfahren“."
 echo "Die Zentrale darf dafür genau diese zwei Befehle ausführen, sonst nichts."
 printf "Erlauben? [J/n] "
@@ -134,7 +140,49 @@ case "$ANTWORT" in
 esac
 
 echo
-echo "== 5/5  Autostart beim Einschalten"
+echo "== 5/6  System-Updates aus der Verwaltung?"
+echo "Dann gibt es im Pi-Kasten der Verwaltung den Knopf „System-Updates“: prüfen, was neu ist,"
+echo "und alles installieren (wie sudo apt update und sudo apt full-upgrade)."
+echo "Die Zentrale darf dafür nur ein festes Hilfsprogramm starten, das genau das kann, sonst nichts."
+printf "Erlauben? [J/n] "
+read -r ANTWORT || ANTWORT=""
+case "$ANTWORT" in
+    n|N|nein|Nein)
+        sudo rm -f "$UPDATE_REGEL" "$UPDATE_DIENST_DATEI" "$UPDATE_HELFER"
+        sudo systemctl daemon-reload
+        echo "Nicht erlaubt. Aktualisieren weiter per SSH: sudo apt update && sudo apt full-upgrade" ;;
+    *)
+        # Eine Kopie, die root gehört: Die Datei im Ordner der Zentrale könnte der Benutzer ändern
+        sudo install -m 0755 -o root -g root zentrale/pi_systemupdate.py "$UPDATE_HELFER"
+        sudo tee "$UPDATE_DIENST_DATEI" >/dev/null <<UPDATE_ENDE
+[Unit]
+Description=Schulapp-Zentrale: System-Updates (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$UPDATE_HELFER %i
+Nice=10
+IOSchedulingClass=idle
+UPDATE_ENDE
+        sudo systemctl daemon-reload
+        REGEL_TMP="$(mktemp)"
+        {
+            echo "# Angelegt von pi-einrichten.sh (Schulapp-Zentrale)."
+            echo "# Erlaubt der Zentrale nur, System-Updates zu prüfen und zu installieren. Entfernen: ./pi-einrichten.sh --entfernen"
+            echo "$BENUTZER ALL=(root) NOPASSWD: $SYSTEMCTL start --no-block schulapp-systemupdate@pruefen.service, $SYSTEMCTL start --no-block schulapp-systemupdate@installieren.service"
+        } > "$REGEL_TMP"
+        if sudo visudo -cqf "$REGEL_TMP" && sudo install -m 0440 -o root -g root "$REGEL_TMP" "$UPDATE_REGEL"; then
+            echo "Erlaubt. Der Knopf „System-Updates“ steht in der Verwaltung im Pi-Kasten."
+        else
+            echo "Die sudo-Regel ließ sich nicht anlegen. Die Zentrale läuft trotzdem, nur ohne System-Updates."
+        fi
+        rm -f "$REGEL_TMP" ;;
+esac
+
+echo
+echo "== 6/6  Autostart beim Einschalten"
 # KillMode=mixed: Beim Stoppen bekommt erst nur die Zentrale das Signal und
 # beendet ihre Apps selbst; was nach 30 Sekunden noch läuft, beendet systemd.
 sudo tee "$DIENST_DATEI" >/dev/null <<DIENST_ENDE

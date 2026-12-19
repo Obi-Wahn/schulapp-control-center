@@ -319,6 +319,12 @@ pre.protokoll {
   font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
 }
 dialog.breit { width: min(860px, calc(100vw - 32px)); }
+#systemupdate-fortschritt { width: 100%; height: 10px; margin: 0 0 .6em; accent-color: var(--akzent); }
+#systemupdate-protokoll { max-height: 40vh; margin-top: 8px; }
+.paketliste { margin: 8px 0 0; padding-left: 1.2em; max-height: 30vh; overflow: auto; font-size: .9em; }
+.paketliste li { overflow-wrap: anywhere; }
+.paketliste .leise { font-size: .9em; }
+#systemupdate-knopf.hinweis { border-color: var(--warn); color: var(--warn); }
 
 .arten { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .arten label {

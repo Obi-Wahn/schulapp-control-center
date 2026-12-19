@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1003,6 +1003,147 @@ class SystemTest(unittest.TestCase):
         self.assertIn("password", ausgabe.getvalue())
 
 
+SIMULATION = """Reading package lists...
+Calculating upgrade...
+The following packages will be upgraded:
+  curl linux-image-rpi-v8
+Inst curl [8.14.1-2] (8.14.1-2+deb13u1 Debian-Security:13/stable-security [arm64])
+Inst linux-image-rpi-v8 [1:6.18.65-1+rpt1] (1:6.18.70-1+rpt1 Raspberry Pi Foundation:stable [arm64])
+Inst linux-image-6.18.70+rpt-rpi-v8 (1:6.18.70-1+rpt1 Raspberry Pi Foundation:stable [arm64])
+Conf curl (8.14.1-2+deb13u1 Debian-Security:13/stable-security [arm64])
+"""
+
+
+class PiSystemupdateTest(unittest.TestCase):
+    """Das Hilfsprogramm, das als root läuft: nur prüfen und installieren."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_pakete_lesen(self):
+        pakete = pi_systemupdate.pakete_aus_simulation(SIMULATION)
+        self.assertEqual([p["name"] for p in pakete], ["curl", "linux-image-rpi-v8", "linux-image-6.18.70+rpt-rpi-v8"])
+        self.assertEqual(pakete[0], {"name": "curl", "alt": "8.14.1-2", "neu": "8.14.1-2+deb13u1"})
+        self.assertEqual(pakete[2]["alt"], "")  # ganz neues Paket
+        self.assertTrue(pi_systemupdate.braucht_neustart(pakete))
+        self.assertFalse(pi_systemupdate.braucht_neustart(pakete[:1]))
+        self.assertFalse(pi_systemupdate.braucht_neustart([{"name": "libc6-dev"}]))
+
+    def test_nur_zwei_aktionen_und_nur_als_root(self):
+        with mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(pi_systemupdate.main(["apt-get", "install", "x"]), 2)
+            self.assertEqual(pi_systemupdate.main(["entfernen"]), 2)
+            with mock.patch.object(pi_systemupdate.os, "geteuid", return_value=1000):
+                self.assertEqual(pi_systemupdate.main(["pruefen"]), 2)
+
+    def lauf(self, antworten, aktion):
+        """Führt eine Aktion mit vorgetäuschtem apt aus. antworten: Liste (Rückgabewert, Text)."""
+        befehle = []
+        reihe = iter(antworten)
+        lauf = pi_systemupdate.Lauf(self.tmp)
+        def apt(befehl, protokoll):
+            befehle.append(befehl)
+            code, text = next(reihe)
+            protokoll.write(text)
+            return code, text
+        with mock.patch.object(lauf, "apt", side_effect=apt), \
+                mock.patch.object(pi_systemupdate, "boot_id", return_value="boot-1"), \
+                mock.patch.object(pi_systemupdate, "NEUSTART_DATEI", os.path.join(self.tmp, "fehlt")):
+            code = lauf.ausfuehren(aktion)
+        return code, befehle, lauf.lesen()
+
+    def test_pruefen_installiert_nichts(self):
+        code, befehle, z = self.lauf([(0, "ok"), (0, SIMULATION)], "pruefen")
+        self.assertEqual(code, 0)
+        self.assertEqual([b[-1] for b in befehle], ["update", "full-upgrade"])
+        self.assertIn("-s", befehle[1])
+        self.assertEqual((z["ergebnis"], z["anzahl"], z["neustart_noetig"]), ("ok", 3, False))
+
+    def test_installieren(self):
+        code, befehle, z = self.lauf([(0, "ok"), (0, SIMULATION), (0, "Setting up curl"), (0, ""), (0, "")],
+                                     "installieren")
+        self.assertEqual(code, 0)
+        upgrade = befehle[2]
+        self.assertNotIn("-s", upgrade)
+        self.assertIn("-y", upgrade)
+        self.assertIn("Dpkg::Options::=--force-confold", upgrade)
+        self.assertEqual(befehle[3][-1], "clean")
+        self.assertEqual((z["ergebnis"], z["anzahl"], z["neustart_noetig"]), ("ok", 0, True))
+        self.assertEqual(oct(os.stat(os.path.join(self.tmp, "zustand.json")).st_mode & 0o777), "0o644")
+        # Der Hinweis auf den Neustart bleibt bis zum Neustart (gleiche boot_id) erhalten
+        code, _, z = self.lauf([(0, "ok"), (0, "")], "pruefen")
+        self.assertTrue(z["neustart_noetig"])
+
+    def test_nichts_neu_nichts_installieren(self):
+        code, befehle, z = self.lauf([(0, "ok"), (0, "Reading package lists...")], "installieren")
+        self.assertEqual((code, len(befehle), z["anzahl"]), (0, 2, 0))
+
+    def test_ohne_internet_und_gesperrt(self):
+        code, _, z = self.lauf([(100, "Temporary failure resolving 'deb.debian.org'")], "pruefen")
+        self.assertEqual((code, z["ergebnis"]), (1, "fehler"))
+        self.assertIn("Internet", z["meldung"])
+        sperre = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 812 (unattended-upgr)"
+        code, _, z = self.lauf([(0, "ok"), (0, SIMULATION), (100, sperre)], "installieren")
+        self.assertIn("andere Aktualisierung", z["meldung"])
+
+
+class SystemupdateTest(unittest.TestCase):
+    """Seite der Zentrale: nur die zwei Dienste starten und den Stand lesen."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def schreiben(self, **daten):
+        with open(os.path.join(self.tmp, "zustand.json"), "w", encoding="utf-8") as datei:
+            json.dump(daten, datei)
+
+    def test_befehle(self):
+        self.assertEqual(systemupdate.befehl("pruefen"),
+                         ["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", "schulapp-systemupdate@pruefen.service"])
+        self.assertEqual(systemupdate.befehl("installieren")[-1], "schulapp-systemupdate@installieren.service")
+        for falsch in ("pruefen; reboot", "apt-get", "../installieren"):
+            with self.assertRaises(ValueError):
+                systemupdate.befehl(falsch)
+
+    def test_verfuegbar(self):
+        with mock.patch.object(systemupdate.sys, "platform", "win32"), \
+                mock.patch.object(systemupdate.subprocess, "run") as lauf:
+            self.assertFalse(systemupdate.verfuegbar())
+            lauf.assert_not_called()
+        erlaubt = {"schulapp-systemupdate@pruefen.service": 0, "schulapp-systemupdate@installieren.service": 1}
+        def lauf(zeile, **_):
+            self.assertEqual(zeile[:4], ["sudo", "-n", "-l", "/usr/bin/systemctl"])
+            return subprocess.CompletedProcess(zeile, erlaubt[zeile[-1]])
+        with mock.patch.object(systemupdate.sys, "platform", "linux"), \
+                mock.patch.object(systemupdate.os.path, "exists", return_value=True), \
+                mock.patch.object(systemupdate.shutil, "which", return_value="/usr/bin/sudo"), \
+                mock.patch.object(systemupdate.subprocess, "run", side_effect=lauf):
+            self.assertFalse(systemupdate.verfuegbar())
+            erlaubt["schulapp-systemupdate@installieren.service"] = 0
+            self.assertTrue(systemupdate.verfuegbar())
+
+    def test_zustand(self):
+        self.assertIsNone(systemupdate.zustand(self.tmp, laeuft=False, boot_id="b")["anzahl"])  # nie geprüft
+        self.schreiben(ergebnis="ok", aktion="installieren", anzahl=0, neustart_noetig=True, boot_id="b1")
+        self.assertTrue(systemupdate.zustand(self.tmp, laeuft=False, boot_id="b1")["neustart_noetig"])
+        self.assertFalse(systemupdate.zustand(self.tmp, laeuft=False, boot_id="b2")["neustart_noetig"])  # neu gestartet
+        self.schreiben(ergebnis="laeuft", aktion="installieren", installiert=[{}, {}, {}], eingerichtet=1)
+        z = systemupdate.zustand(self.tmp, laeuft="installieren", boot_id="b")
+        self.assertEqual((z["laeuft"], z["zu_installieren"], z["eingerichtet"]), ("installieren", 3, 1))
+        z = systemupdate.zustand(self.tmp, laeuft=False, boot_id="b")  # Dienst weg, kein Ergebnis: unterbrochen
+        self.assertEqual(z["ergebnis"], "fehler")
+        self.assertIn("unterbrochen", z["meldung"])
+
+    def test_protokoll_nur_das_ende(self):
+        with open(os.path.join(self.tmp, "protokoll.txt"), "w", encoding="utf-8") as datei:
+            datei.write("".join(f"Zeile {i}\n" for i in range(200)))
+        text = systemupdate.protokoll(self.tmp)
+        self.assertTrue(text.endswith("Zeile 199\n"))
+        self.assertNotIn("Zeile 100\n", text)
+
+
 class StartoptionenTest(unittest.TestCase):
     """--passwort und --verwaltung-im-netz für Rechner ohne Bildschirm."""
 
@@ -1070,7 +1211,7 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.zentrale = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
         self.zentrale.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
-        self.zentrale._system = {"verfuegbar": False, "geraet": "Rechner"}  # sudo hier nicht fragen
+        self.zentrale._system = {"verfuegbar": False, "geraet": "Rechner", "systemupdate": False}  # sudo hier nicht fragen
         self.port = freier_port()
         self.zentrale.port = self.port
         self.httpd = server.erstellen(self.zentrale, self.port, "127.0.0.1")
@@ -1168,8 +1309,8 @@ class ServerTest(unittest.TestCase):
 
         befohlen = []
         self.zentrale.system_befehl = befohlen.append
-        self.zentrale._system = {"verfuegbar": True, "geraet": "Pi"}
-        self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["system"], {"verfuegbar": True, "geraet": "Pi"})
+        self.zentrale._system = {"verfuegbar": True, "geraet": "Pi", "systemupdate": False}
+        self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["system"], {"verfuegbar": True, "geraet": "Pi", "systemupdate": False})
         with mock.patch.object(self.zentrale.prozesse, "alle_stoppen", return_value=2) as stoppen:
             status, inhalt = self.anfrage("/api/system/neustarten", {})
             self.assertEqual((status, json.loads(inhalt)["gestoppt"]), (200, 2))
@@ -1186,6 +1327,32 @@ class ServerTest(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertEqual(befohlen, ["neustarten", "herunterfahren"])
+
+    def test_system_updates(self):
+        self.assertEqual(self.anfrage("/api/systemupdate/pruefen", {})[0], 401)  # nur angemeldet
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.assertEqual(self.anfrage("/api/systemupdate/pruefen", {}, kopf=False)[0], 403)
+        # Nicht eingerichtet: kein Knopf, keine Aktion
+        self.assertFalse(json.loads(self.anfrage("/api/verwaltung")[1])["system"]["systemupdate"])
+        self.assertEqual(self.anfrage("/api/systemupdate")[0], 400)
+        self.assertEqual(self.anfrage("/api/systemupdate/installieren", {})[0], 400)
+        self.assertEqual(self.anfrage("/api/systemupdate/entfernen", {})[0], 404)
+
+        self.zentrale._system = {"verfuegbar": True, "geraet": "Pi", "systemupdate": True}
+        with mock.patch.object(systemupdate, "aktiv", return_value=None), \
+                mock.patch.object(systemupdate, "starten") as starten, \
+                mock.patch("sys.stdout", new=io.StringIO()):
+            self.assertEqual(self.anfrage("/api/systemupdate/installieren", {})[0], 200)
+            starten.assert_called_once_with("installieren")
+        with mock.patch.object(systemupdate, "aktiv", return_value="pruefen"), \
+                mock.patch.object(systemupdate, "starten") as starten:
+            status, inhalt = self.anfrage("/api/systemupdate/installieren", {})
+            self.assertEqual(status, 400)  # nicht zweimal gleichzeitig
+            self.assertIn("schon", json.loads(inhalt)["fehler"])
+            starten.assert_not_called()
+        with mock.patch.object(systemupdate, "zustand", return_value={"laeuft": None, "anzahl": 4}):
+            status, inhalt = self.anfrage("/api/systemupdate")
+            self.assertEqual((status, json.loads(inhalt)["anzahl"]), (200, 4))
 
     def test_statische_app_und_pfade(self):
         ordner = os.path.join(self.tmp, "html")

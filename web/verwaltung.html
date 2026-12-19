@@ -38,6 +38,7 @@
       <div class="geraet-knoepfe">
         <button id="alle-stoppen-knopf" type="button" class="klein" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
         <button id="beenden-knopf" type="button" class="klein" title="Alle Apps stoppen und die Zentrale beenden"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Zentrale beenden</button>
+        <button id="systemupdate-knopf" type="button" class="klein versteckt" title="Betriebssystem des Geräts aktualisieren (apt)"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg> <span id="systemupdate-knopf-text">System-Updates</span></button>
         <button id="neustart-knopf" type="button" class="klein versteckt">↻ Pi neu starten</button>
         <button id="herunterfahren-knopf" type="button" class="klein versteckt"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Pi herunterfahren</button>
       </div>
@@ -99,6 +100,34 @@
     <div class="dialog-knoepfe">
       <button type="button" id="protokoll-zeigen" class="versteckt">Passwörter zeigen</button>
       <button type="button" id="protokoll-neu">Neu laden</button>
+      <button type="button" class="haupt" data-schliessen>Schließen</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- System-Updates des Pi -->
+<dialog id="systemupdate-dialog" class="breit">
+  <div class="inhalt">
+    <h2 id="systemupdate-titel">System-Updates</h2>
+    <p class="hilfe">Aktualisiert das Betriebssystem des Geräts, so wie <code>sudo apt update</code> und <code>sudo apt full-upgrade</code>. Die Apps der Zentrale aktualisierst du weiter mit „Updates prüfen“.</p>
+    <div id="systemupdate-status" class="meldung info" role="status">…</div>
+    <progress id="systemupdate-fortschritt" class="versteckt" max="1" value="0"></progress>
+    <details id="systemupdate-liste-box" class="mehr versteckt">
+      <summary id="systemupdate-liste-titel">Neue Pakete</summary>
+      <ul id="systemupdate-liste" class="paketliste"></ul>
+    </details>
+    <div id="systemupdate-warnung" class="meldung warn versteckt">
+      <strong>Nicht während des Unterrichts installieren.</strong> Das dauert je nach Menge ein paar Minuten bis über eine halbe Stunde, und der Pi ist währenddessen langsamer.
+      Den Strom erst trennen, wenn die Installation fertig ist, sonst kann das System beschädigt werden. Laufende Apps laufen weiter, du kannst dieses Fenster auch schließen.
+    </div>
+    <details id="systemupdate-protokoll-box" class="mehr">
+      <summary>Ausgaben von apt</summary>
+      <pre class="protokoll" id="systemupdate-protokoll"></pre>
+    </details>
+    <div class="dialog-knoepfe">
+      <button type="button" id="systemupdate-pruefen">Prüfen</button>
+      <button type="button" id="systemupdate-installieren" class="versteckt">Jetzt installieren</button>
+      <button type="button" id="systemupdate-neustart" class="versteckt">↻ Pi neu starten</button>
       <button type="button" class="haupt" data-schliessen>Schließen</button>
     </div>
   </div>
