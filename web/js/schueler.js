@@ -9,13 +9,27 @@
   const ausBrowser = lokal ? null : location.origin + '/';
   let adresse = ausBrowser;
 
+  // Ein Symbol aus zwei Emojis (z. B. ⌨️🖱️) wird übereinandergelegt:
+  // das erste groß, das zweite kleiner unten rechts darauf.
+  function symbolFuellen(knoten, symbol) {
+    const teile = window.Intl && Intl.Segmenter
+      ? Array.from(new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(symbol || ''), s => s.segment)
+      : [symbol];
+    if (teile.length !== 2) { knoten.textContent = symbol; return knoten; }
+    knoten.classList.add('doppelt');
+    const erstes = document.createElement('span'); erstes.textContent = teile[0];
+    const zweites = document.createElement('span'); zweites.className = 'zweites'; zweites.textContent = teile[1];
+    knoten.append(erstes, zweites);
+    return knoten;
+  }
+
   function kachel(app) {
     const a = document.createElement('a');
     a.className = 'kachel' + (app.bereit ? '' : ' wartet');
     a.href = app.url;
     if (app.extern) { a.target = '_blank'; a.rel = 'noopener'; }
     const symbol = document.createElement('div');
-    symbol.className = 'symbol'; symbol.textContent = app.symbol; symbol.setAttribute('aria-hidden', 'true');
+    symbol.className = 'symbol'; symbolFuellen(symbol, app.symbol); symbol.setAttribute('aria-hidden', 'true');
     const h2 = document.createElement('h2'); h2.textContent = app.name;
     const p = document.createElement('p'); p.textContent = app.beschreibung;
     const los = document.createElement('span'); los.className = 'los';

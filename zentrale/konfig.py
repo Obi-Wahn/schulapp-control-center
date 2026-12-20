@@ -62,6 +62,7 @@ class Konfig:
             self.daten = daten
             geaendert = self._ports_umziehen(gelesen)
             geaendert = self._alte_pin_optionen(daten) or geaendert
+            geaendert = self._ersetzte_umziehen(daten) or geaendert
             geaendert = self._eingebaute_uebernehmen(daten) or geaendert
             if geaendert:
                 self.speichern()
@@ -77,11 +78,71 @@ class Konfig:
         return geaendert
 
     @staticmethod
+    def _ersetzte_umziehen(daten):
+        """Früher eingebaute Apps, die in einer neuen aufgegangen sind (katalog.ERSETZT).
+
+        Z. B. Maus-Training und Tastatur-Training → Maus- und Tastatur-Training.
+        Sichtbar bleibt die neue App, wenn eine der alten sichtbar war; Platz in
+        der Reihenfolge und Profile gehen über. Den alten Ordner übernimmt sie
+        nicht, die neue App wird auf ihrer Karte neu installiert. Selbst
+        ergänzte Apps mit einem der alten Repositories verschwinden ebenso;
+        eine selbst ergänzte App, die nur zufällig eine alte ID trägt, bleibt.
+        """
+        umbenannt, alte_werte, behalten = {}, [], []
+        for eigene in daten["eigene_apps"]:
+            neu_id = katalog.ERSETZTE_REPOS.get(str(eigene.get("repo") or "").lower())
+            if neu_id and eigene.get("id") not in katalog.NACH_ID:
+                umbenannt[eigene.get("id")] = neu_id
+                alte_werte.append(daten["apps"].pop(eigene.get("id"), None))
+            else:
+                behalten.append(eigene)
+        eigene_ids = {a.get("id") for a in behalten}
+        listen = [daten["zentrale"].get("reihenfolge")] + [p.get("apps") for p in daten["profile"]]
+        genannt = {a for liste in listen if isinstance(liste, list) for a in liste if isinstance(a, str)}
+        for alt_id, neu_id in katalog.ERSETZT.items():
+            if alt_id in eigene_ids or alt_id in umbenannt:
+                continue  # eine selbst ergänzte App mit derselben ID bleibt, wie sie ist
+            if alt_id in daten["apps"]:
+                alte_werte.append(daten["apps"].pop(alt_id))
+            elif alt_id not in genannt:
+                continue
+            umbenannt[alt_id] = neu_id
+        if not umbenannt:
+            return False
+        daten["eigene_apps"] = behalten
+        alte_werte = [w for w in alte_werte if isinstance(w, dict)]
+        for neu_id in set(umbenannt.values()):
+            werte = daten["apps"].get(neu_id)
+            werte = dict(werte) if isinstance(werte, dict) else {}
+            if alte_werte and "sichtbar" not in werte:
+                werte["sichtbar"] = any(w.get("sichtbar", True) for w in alte_werte)
+            daten["apps"][neu_id] = werte
+        Konfig._ids_ersetzen(daten, umbenannt)
+        return True
+
+    @staticmethod
+    def _ids_ersetzen(daten, umbenannt):
+        """Alte IDs in Reihenfolge und Profilen durch neue ersetzen, ohne Doppelte."""
+        def ersetzen(liste):
+            neu = []
+            for app_id in liste:
+                app_id = umbenannt.get(app_id, app_id)
+                if app_id not in neu:
+                    neu.append(app_id)
+            return neu
+
+        if isinstance(daten["zentrale"].get("reihenfolge"), list):
+            daten["zentrale"]["reihenfolge"] = ersetzen(daten["zentrale"]["reihenfolge"])
+        for profil in daten["profile"]:
+            if isinstance(profil.get("apps"), list):
+                profil["apps"] = ersetzen(profil["apps"])
+
+    @staticmethod
     def _eingebaute_uebernehmen(daten):
         """Selbst ergänzte Apps, die inzwischen eingebaut sind, gehen in der eingebauten auf.
 
-        Erkannt an der ID oder am GitHub-Repository (z. B. das Tastatur-Training,
-        das vorher über „App hinzufügen“ kam). Ordner, Sichtbarkeit, Mitstarten,
+        Erkannt an der ID oder am GitHub-Repository (z. B. eine App, die vorher
+        über „App hinzufügen“ kam). Ordner, Sichtbarkeit, Mitstarten,
         Reihenfolge und Profile gehen auf die eingebaute App über.
         """
         nach_repo = {a["repo"].lower(): a for a in katalog.APPS if a.get("repo")}
@@ -105,20 +166,7 @@ class Konfig:
         if not umbenannt:
             return False
         daten["eigene_apps"] = behalten
-
-        def ersetzen(liste):
-            neu = []
-            for app_id in liste:
-                app_id = umbenannt.get(app_id, app_id)
-                if app_id not in neu:
-                    neu.append(app_id)
-            return neu
-
-        if isinstance(daten["zentrale"].get("reihenfolge"), list):
-            daten["zentrale"]["reihenfolge"] = ersetzen(daten["zentrale"]["reihenfolge"])
-        for profil in daten["profile"]:
-            if isinstance(profil.get("apps"), list):
-                profil["apps"] = ersetzen(profil["apps"])
+        Konfig._ids_ersetzen(daten, umbenannt)
         return True
 
     def _ports_umziehen(self, gelesen):
@@ -260,7 +308,8 @@ def _als_zahl(wert):
 def freie_id(name, vergeben):
     basis = re.sub(r"[^a-z0-9]+", "-", dateien.ohne_umlaute(name).lower()).strip("-")[:30] or "app"
     kandidat, n = basis, 2
-    while kandidat in vergeben:
+    # IDs früher eingebauter Apps bleiben frei, sonst zöge _ersetzte_umziehen() alte Werte herüber.
+    while kandidat in vergeben or kandidat in katalog.ERSETZT:
         kandidat, n = f"{basis}-{n}", n + 1
     return kandidat
 

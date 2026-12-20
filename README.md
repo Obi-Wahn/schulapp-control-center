@@ -9,8 +9,7 @@ Eingebaut sind:
 | App | Art | Port |
 | --- | --- | --- |
 | Schulapp-Zentrale (Startseite und Verwaltung) | Python | 8000 |
-| [Maus-Training](https://github.com/Obi-Wahn/maus-training) | HTML-Datei, zeigt die Zentrale selbst an | – |
-| [Tastatur-Training](https://github.com/Obi-Wahn/tastatur-training) | HTML-Datei, zeigt die Zentrale selbst an | – |
+| [Maus- und Tastatur-Training](https://github.com/Obi-Wahn/maus-und-tastatur-training) | HTML-Dateien, zeigt die Zentrale selbst an | – |
 | [Scratch-Anleitungen](https://github.com/Obi-Wahn/Scratch-Anleitungen-Website) | Python-Server | 8100 |
 | [Coding-Wettbewerb](https://github.com/Obi-Wahn/challenge_plattform) | Python/Flask | 8200 |
 | [NetzWerkstatt](https://github.com/Obi-Wahn/NetzWerkstatt) | Programm aus den Releases | 8300 |
@@ -28,7 +27,7 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 
 | Startseite für die Klasse | Thema „Kontrast“ für den Beamer |
 | --- | --- |
-| ![Startseite mit Kacheln für Maus-Training, NetzWerkstatt, Zeitstrahl-Werkstatt und weitere Apps](docs/bilder/startseite.png) | ![Dieselbe Startseite in Schwarz mit gelben Akzenten](docs/bilder/startseite-kontrast.png) |
+| ![Startseite mit Kacheln für Schul-Apps wie NetzWerkstatt, Zeitstrahl-Werkstatt und weitere Apps](docs/bilder/startseite.png) | ![Dieselbe Startseite in Schwarz mit gelben Akzenten](docs/bilder/startseite-kontrast.png) |
 
 ## Inhalt
 
@@ -115,7 +114,7 @@ Je App gibt es die wichtigsten Knöpfe direkt auf der Karte (Starten oder Stoppe
 - **Mitstarten:** die App beim Start der Zentrale gleich mitstarten.
 - **▲ ▼:** Reihenfolge der Kacheln.
 
-**Unterrichtsprofile** über den Apps: Ein Profil merkt sich, welche Apps die Klasse sehen soll, z. B. „Scratch-AG“ nur mit Scratch-Anleitungen und Maus-Training oder „Geschichte 7b“ nur mit der Zeitstrahl-Werkstatt. Ein Klick auf das Profil blendet genau diese Apps ein und alle anderen aus, ohne etwas zu stoppen. Die Startseite der Klasse zeigt die Änderung nach spätestens zehn Sekunden. **＋ Auswahl als Profil speichern** übernimmt die gerade sichtbaren Apps, ✎ ändert oder löscht ein Profil. Auf Wunsch startet ein Profil gestoppte Apps gleich mit. **Alle zeigen** blendet wieder alles ein. Das gerade passende Profil ist farbig hervorgehoben.
+**Unterrichtsprofile** über den Apps: Ein Profil merkt sich, welche Apps die Klasse sehen soll, z. B. „Scratch-AG“ nur mit Scratch-Anleitungen und Maus- und Tastatur-Training oder „Geschichte 7b“ nur mit der Zeitstrahl-Werkstatt. Ein Klick auf das Profil blendet genau diese Apps ein und alle anderen aus, ohne etwas zu stoppen. Die Startseite der Klasse zeigt die Änderung nach spätestens zehn Sekunden. **＋ Auswahl als Profil speichern** übernimmt die gerade sichtbaren Apps, ✎ ändert oder löscht ein Profil. Auf Wunsch startet ein Profil gestoppte Apps gleich mit. **Alle zeigen** blendet wieder alles ein. Das gerade passende Profil ist farbig hervorgehoben.
 
 <img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Einstellungen der Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
 
@@ -135,7 +134,7 @@ Alle Teile sind angehakt. Wer nur eine oder zwei Apps sichern will, hakt die and
 | NetzWerkstatt | `netzwerkstatt-daten.json` (Klassen und Lehrer-Passwort) |
 | Scratch-Anleitungen | `einstellungen.ini` (Name, Sterne), `data/anleitungen.json`; die PDFs nur mit dem Häkchen **PDF-Anleitungen mitsichern** |
 
-Maus-Training und Tastatur-Training haben keine Daten in der Zentrale, der Fortschritt steht nur im Browser des jeweiligen Geräts. Bei selbst ergänzten Apps weiß die Zentrale nicht, wo die Daten liegen, und sichert sie nicht.
+Das Maus- und Tastatur-Training hat keine Daten in der Zentrale, der Fortschritt steht nur im Browser des jeweiligen Geräts. Bei selbst ergänzten Apps weiß die Zentrale nicht, wo die Daten liegen, und sichert sie nicht.
 
 **Wiederherstellen:** im selben Dialog die ZIP-Datei auswählen. Die Zentrale zeigt, was darin steckt (alles angehakt), und spielt nur das Angehakte ein. Dabei gilt:
 
@@ -156,10 +155,12 @@ Maus-Training und Tastatur-Training haben keine Daten in der Zentrale, der Forts
 | 🐙 Von GitHub | Eine App aus einem öffentlichen GitHub-Repository | Nur den Link aus dem Browser, z. B. `https://github.com/Name/Projekt` |
 | 🔗 Link | Eine Website im Internet oder im Schulnetz | Link |
 | 📦 ZIP-Datei | Eine HTML-App als ZIP-Datei, z. B. vom Lehrer-PC auf den Pi | Nur die ZIP-Datei auswählen |
-| 📁 HTML-Ordner | Eine Web-App aus Dateien, die schon auf dem Rechner liegt (wie das Maus-Training) | Ordner und Startdatei |
+| 📁 HTML-Ordner | Eine Web-App aus Dateien, die schon auf dem Rechner liegt (wie das Maus- und Tastatur-Training) | Ordner und Startdatei |
 | ⚙️ Eigener Server | Ein Programm, das einen Webserver startet | Ordner, Startbefehl (z. B. `python server.py`), Port, Seite für die Klasse |
 
 **Von GitHub:** Die Zentrale schaut ins Repository und erkennt selbst, ob es eine HTML-App ist (`index.html`, auch in `docs/` o. ä.) oder ein Server (`package.json` mit `start`, `server.py`, `app.py` …). Name und Beschreibung übernimmt sie aus dem Repository. **Hinzufügen und installieren** lädt die App sofort in den Ordner `apps/` der Zentrale, den Fortschritt zeigt ihre Karte. Danach bringt **Aktualisieren** sie auf den neuesten Stand. Unter „Mehr Optionen“ lassen sich ein anderer Ordner, die Startdatei und der Admin-Bereich ändern. Braucht ein Server Pakete (`npm install`, `pip install -r requirements.txt`), weist der Dialog darauf hin. Für die eingebauten Apps (oben in der Tabelle) meldet der Dialog, dass es sie schon gibt; sie werden auf ihrer eigenen Karte installiert. Wurde eine davon früher selbst über „App hinzufügen“ ergänzt, übernimmt die eingebaute App beim nächsten Start der Zentrale deren Ordner, Sichtbarkeit, Platz in der Reihenfolge und Profile, die doppelte Karte verschwindet.
+
+**Maus-Training und Tastatur-Training** waren früher zwei eigene Apps. Sie sind jetzt eine App, das Maus- und Tastatur-Training mit einer Startseite für beide Trainings. Beim ersten Start nach dem Update übernimmt die neue Karte Platz, Sichtbarkeit und Profile der alten; installiert wird sie einmal auf ihrer Karte mit **Installieren**. Die alten Ordner `apps/maus-training` und `apps/tastatur-training` nutzt die Zentrale nicht mehr, sie können gelöscht werden. Der Fortschritt der Schüler bleibt erhalten, weil er im Browser unter derselben Adresse der Zentrale liegt.
 
 **Server-Programme aus einem GitHub-Release** (z. B. Go-Apps als eine einzige Datei): Liegen im neuesten Release Programme mit Betriebssystem und Prozessor im Namen (`app-linux-arm64`, `app-windows-amd64.exe`, `App-Mac.zip` …), erkennt die Zentrale die App als Server-Programm, ganz ohne Zusatzdatei im Repository. Sie lädt das Programm für den eigenen Rechner (Windows, Mac, Linux, Raspberry Pi mit 64 oder 32 Bit) nach `apps/<id>`, entpackt Pakete und sucht darin das passende Programm. Aus dem README liest sie, wie der Port übergeben wird (`-port`, `--port`, `-addr :8080` …), welche Seiten für die Klasse (`/schueler`) und die Lehrkraft (`/lehrkraft`, `/admin`) gedacht sind und den Namen aus der ersten Überschrift. Im Startbefehl setzt sie `{programm}` und `{port}` ein, z. B. `{programm} -addr :{port}`; den Port bekommt die App zusätzlich als Umgebungsvariable `PORT`. Alles lässt sich vor dem Installieren im Dialog ändern. **Aktualisieren** holt das Programm aus dem neuesten Release; Daten der App im Ordner bleiben. Kennt das Programm laut seiner Hilfe (`-h`) die Befehle `-pin-status`, `-neue-pin` und `-pin-stdin` mit `-json` (z. B. die DigiLernbühne), gibt es auf der Karte den Knopf **Lehrer-PIN**: Die PIN ist verdeckt und erscheint erst bei **Zeigen**, wie bei den anderen Apps. **PIN zurücksetzen** vergibt eine zufällige sechsstellige PIN oder eine eigene (4 bis 64 Zeichen, geht nur über die Standardeingabe an die App, nie über die Kommandozeile); auf Wunsch startet die Zentrale die App danach neu. Ist vor dem ersten Start noch keine PIN gesetzt, vergibt die Zentrale selbst eine. Die Zentrale merkt sich jede PIN, die sie setzt, in `zentrale-einstellungen.json` (und damit auch in der Sicherung), schreibt sie aber nie ins Protokoll; PIN-Zeilen aus der Ausgabe der App sind dort verdeckt. Den Datenordner nimmt sie aus dem Startbefehl (`-daten …`). Ältere Versionen ohne diese Befehle bekommen den Hinweis, die App zu aktualisieren.
 

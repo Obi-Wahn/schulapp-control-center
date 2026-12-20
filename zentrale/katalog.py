@@ -75,31 +75,17 @@ def node_hinweis():
 
 APPS = [
     {
-        "id": "maus-training",
-        "name": "Maus-Training",
-        "symbol": "🖱️",
-        "beschreibung": "Maus bewegen, klicken, ziehen und scrollen üben.",
-        "repo": "Obi-Wahn/maus-training",
-        "ordnernamen": ["maus-training"],
-        "erkennung": "Maus-Training.html",
-        # Kein eigener Server: Die Zentrale liefert die Datei selbst aus.
+        "id": "maus-und-tastatur-training",
+        "name": "Maus- und Tastatur-Training",
+        "symbol": "⌨️🖱️",  # zwei Zeichen: Tastatur groß, Maus klein darüber
+        "beschreibung": "Maus und Tastatur üben: klicken, ziehen, scrollen, tippen und Tastenkürzel.",
+        "repo": "Obi-Wahn/maus-und-tastatur-training",
+        "ordnernamen": ["maus-und-tastatur-training"],
+        "erkennung": "index.html",
+        # Kein eigener Server: Die Zentrale liefert die Dateien selbst aus.
+        # index.html ist die Startseite, von dort geht es zu beiden Trainings.
         "art": "statisch",
-        "startseite": "Maus-Training.html",
-        "update": "zweig",
-        "geschuetzt": [],
-        "felder": [],
-    },
-    {
-        "id": "tastatur-training",
-        "name": "Tastatur-Training",
-        "symbol": "⌨️",
-        "beschreibung": "Tasten finden, tippen und Tastenkürzel üben.",
-        "repo": "Obi-Wahn/tastatur-training",
-        "ordnernamen": ["tastatur-training"],
-        "erkennung": "Tastatur-Training.html",
-        # Wie das Maus-Training eine einzige HTML-Datei ohne Server.
-        "art": "statisch",
-        "startseite": "Tastatur-Training.html",
+        "startseite": "index.html",
         "update": "zweig",
         "geschuetzt": [],
         "felder": [],
@@ -234,3 +220,14 @@ APPS = [
 ]
 
 NACH_ID = {app["id"]: app for app in APPS}
+
+# Früher eingebaute Apps, die in einer anderen aufgegangen sind (alte ID → neue ID).
+# Einstellungen, Reihenfolge und Profile gehen beim Laden auf die neue App über.
+ERSETZT = {
+    "maus-training": "maus-und-tastatur-training",
+    "tastatur-training": "maus-und-tastatur-training",
+}
+ERSETZTE_REPOS = {
+    "obi-wahn/maus-training": "maus-und-tastatur-training",
+    "obi-wahn/tastatur-training": "maus-und-tastatur-training",
+}
