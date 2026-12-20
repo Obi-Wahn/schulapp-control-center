@@ -23,6 +23,7 @@ from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, kon
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TRAINING = "maus-und-tastatur-training"
 
 
 def freier_port():
@@ -196,49 +197,107 @@ class EigeneAppsTest(unittest.TestCase):
         self.assertEqual(a, "maus-training-2")
 
     def test_eingebaute_app_uebernimmt_selbst_ergaenzte(self):
-        """Das Tastatur-Training war vorher nur über „App hinzufügen“ möglich."""
-        ordner = os.path.join(self.tmp, "apps", "tastatur")
+        """Eine eingebaute App, die vorher über „App hinzufügen“ kam, übernimmt deren Werte."""
+        ordner = os.path.join(self.tmp, "apps", "training")
         os.makedirs(ordner)
-        open(os.path.join(ordner, "Tastatur-Training.html"), "w").close()
+        open(os.path.join(ordner, "index.html"), "w").close()
         pfad = os.path.join(self.tmp, "alt.json")
         with open(pfad, "w", encoding="utf-8") as d:
-            json.dump({"zentrale": {"port_schema": 2, "reihenfolge": ["tastatur", "maus-training"]},
-                       "apps": {"tastatur": {"sichtbar": False}},
+            json.dump({"zentrale": {"port_schema": 2, "reihenfolge": ["training", "netzwerkstatt"]},
+                       "apps": {"training": {"sichtbar": False}},
                        "eigene_apps": [
-                           {"id": "tastatur", "art": "ordner", "name": "Tastatur", "ordner": ordner,
-                            "repo": "Obi-Wahn/Tastatur-Training", "startdatei": "Tastatur-Training.html"},
+                           {"id": "training", "art": "ordner", "name": "Training", "ordner": ordner,
+                            "repo": "Obi-Wahn/Maus-und-Tastatur-Training", "startdatei": "index.html"},
                            {"id": "andere", "art": "link", "name": "Andere", "url": "https://a.de"}],
-                       "profile": [{"id": "p", "name": "P", "apps": ["tastatur", "maus-training"]}]}, d)
+                       "profile": [{"id": "p", "name": "P", "apps": ["training", "netzwerkstatt"]}]}, d)
         k = konfig.Konfig(pfad)
         ids = [a["id"] for a in k.alle_apps()]
-        self.assertEqual(ids.count("tastatur-training"), 1)
-        self.assertNotIn("tastatur", ids)
+        self.assertEqual(ids.count(TRAINING), 1)
+        self.assertNotIn("training", ids)
         self.assertIn("andere", ids)
-        app = k.app("tastatur-training")
+        app = k.app(TRAINING)
         self.assertFalse(app["eigene"])
-        self.assertEqual(k.app_werte("tastatur-training"), {"sichtbar": False, "ordner": ordner})
+        self.assertEqual(k.app_werte(TRAINING), {"sichtbar": False, "ordner": ordner})
         self.assertEqual(einstellungen.app_ordner(app, k, []), ordner)
-        self.assertEqual(ids[:2], ["tastatur-training", "maus-training"])
-        self.assertEqual(k.profile[0]["apps"], ["tastatur-training", "maus-training"])
+        self.assertEqual(ids[:2], [TRAINING, "netzwerkstatt"])
+        self.assertEqual(k.profile[0]["apps"], [TRAINING, "netzwerkstatt"])
         # gespeichert, beim nächsten Laden ändert sich nichts mehr
         self.assertEqual(konfig.Konfig(pfad).daten, k.daten)
 
     def test_von_github_kennt_eingebaute_apps(self):
         z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z2.json"), suchorte=[])
         with mock.patch.object(aktualisieren, "repo_erkennen") as erkennen, \
-                self.assertRaisesRegex(ValueError, "Tastatur-Training“ ist schon eingebaut"):
-            z.github_pruefen("https://github.com/Obi-Wahn/Tastatur-Training")
+                self.assertRaisesRegex(ValueError, "Maus- und Tastatur-Training“ ist schon eingebaut"):
+            z.github_pruefen("https://github.com/Obi-Wahn/maus-und-tastatur-training")
         erkennen.assert_not_called()
 
     def test_gleiche_id_wird_eingebaute_app(self):
         pfad = os.path.join(self.tmp, "alt.json")
         with open(pfad, "w", encoding="utf-8") as d:
-            json.dump({"apps": {"tastatur-training": {"mitstarten": True}},
-                       "eigene_apps": [{"id": "tastatur-training", "art": "ordner", "name": "T",
-                                        "ordner": "/gibt/es/nicht", "repo": "Obi-Wahn/tastatur-training"}]}, d)
+            json.dump({"apps": {TRAINING: {"mitstarten": True}},
+                       "eigene_apps": [{"id": TRAINING, "art": "ordner", "name": "T",
+                                        "ordner": "/gibt/es/nicht", "repo": "Obi-Wahn/maus-und-tastatur-training"}]}, d)
         k = konfig.Konfig(pfad)
-        self.assertEqual([a["id"] for a in k.alle_apps()].count("tastatur-training"), 1)
-        self.assertEqual(k.app_werte("tastatur-training"), {"mitstarten": True})
+        self.assertEqual([a["id"] for a in k.alle_apps()].count(TRAINING), 1)
+        self.assertEqual(k.app_werte(TRAINING), {"mitstarten": True})
+
+    def test_maus_und_tastatur_training_ersetzt_die_alten(self):
+        """Maus-Training und Tastatur-Training (früher eingebaut) gehen in der neuen App auf."""
+        alt = os.path.join(self.tmp, "apps", "maus-training")
+        os.makedirs(alt)
+        open(os.path.join(alt, "Maus-Training.html"), "w").close()
+        pfad = os.path.join(self.tmp, "alt.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"port_schema": 2,
+                                    "reihenfolge": ["netzwerkstatt", "maus-training", "tastatur-training"]},
+                       "apps": {"maus-training": {"sichtbar": True, "ordner": alt},
+                                "tastatur-training": {"sichtbar": False, "ordner": "/x"}},
+                       "eigene_apps": [{"id": "tippen", "art": "ordner", "name": "Tippen", "ordner": "/y",
+                                        "repo": "Obi-Wahn/Tastatur-Training"},
+                                       {"id": "andere", "art": "link", "name": "Andere", "url": "https://a.de"}],
+                       "profile": [{"id": "p", "name": "P", "apps": ["tastatur-training", "tippen"]},
+                                   {"id": "q", "name": "Q", "apps": ["netzwerkstatt"]}]}, d)
+        k = konfig.Konfig(pfad)
+        ids = [a["id"] for a in k.alle_apps()]
+        for weg in ("maus-training", "tastatur-training", "tippen"):
+            self.assertNotIn(weg, ids)
+        self.assertEqual(ids.count(TRAINING), 1)
+        self.assertIn("andere", ids)
+        self.assertEqual(ids[:2], ["netzwerkstatt", TRAINING])
+        self.assertEqual(k.zentrale["reihenfolge"], ["netzwerkstatt", TRAINING])
+        self.assertEqual(k.profile[0]["apps"], [TRAINING])
+        self.assertEqual(k.profile[1]["apps"], ["netzwerkstatt"])
+        # sichtbar, weil das Maus-Training sichtbar war; der alte Ordner gilt nicht
+        self.assertEqual(k.app_werte(TRAINING), {"sichtbar": True})
+        self.assertNotIn("maus-training", k.daten["apps"])
+        self.assertIsNone(einstellungen.app_ordner(k.app(TRAINING), k, [os.path.join(self.tmp, "apps")]))
+        self.assertEqual(konfig.Konfig(pfad).daten, k.daten)
+
+    def test_eigene_app_mit_alter_id_bleibt(self):
+        pfad = os.path.join(self.tmp, "alt.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"reihenfolge": ["maus-training"]},
+                       "apps": {"maus-training": {"sichtbar": False}},
+                       "eigene_apps": [{"id": "maus-training", "art": "link", "name": "Mein Link",
+                                        "url": "https://a.de"}]}, d)
+        k = konfig.Konfig(pfad)
+        self.assertEqual(k.app("maus-training")["name"], "Mein Link")
+        self.assertEqual(k.app_werte("maus-training"), {"sichtbar": False})
+        self.assertEqual(k.zentrale["reihenfolge"], ["maus-training"])
+
+    def test_alte_trainings_unsichtbar_bleiben_unsichtbar(self):
+        pfad = os.path.join(self.tmp, "alt.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"apps": {"maus-training": {"sichtbar": False}, "tastatur-training": {"sichtbar": False}}}, d)
+        self.assertEqual(konfig.Konfig(pfad).app_werte(TRAINING), {"sichtbar": False})
+
+    def test_nur_in_reihenfolge_genannt(self):
+        pfad = os.path.join(self.tmp, "alt.json")
+        with open(pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"reihenfolge": ["zeitstrahl-werkstatt", "maus-training"]}}, d)
+        k = konfig.Konfig(pfad)
+        self.assertEqual(k.zentrale["reihenfolge"], ["zeitstrahl-werkstatt", TRAINING])
+        self.assertEqual(k.app_werte(TRAINING), {})
 
 
 class VonGitHubTest(unittest.TestCase):
@@ -801,7 +860,7 @@ class AdminUndThemenTest(unittest.TestCase):
         self.zentrale.konfig.app_setzen("netzwerkstatt", ordner=ordner, port="8085")
         app = self.zentrale.app("netzwerkstatt")
         self.assertEqual(self.zentrale.admin_adresse(app, "localhost"), "http://localhost:8085/lehrer")
-        self.assertIsNone(self.zentrale.admin_adresse(self.zentrale.app("maus-training"), "localhost"))
+        self.assertIsNone(self.zentrale.admin_adresse(self.zentrale.app(TRAINING), "localhost"))
 
     def test_admin_eigener_apps(self):
         z = self.zentrale
@@ -909,7 +968,7 @@ class PrivateRepositoriesTest(unittest.TestCase):
             aktualisieren.neuester_stand(app, frisch=True)
 
     def test_vergleich_meldet_kurz_und_ausfuehrlich(self):
-        app = dict(katalog.NACH_ID["maus-training"], repo="Obi-Wahn/geheim")
+        app = dict(katalog.NACH_ID[TRAINING], repo="Obi-Wahn/geheim")
         with self.gitHub([]):
             ergebnis = aktualisieren.vergleich(app, None, frisch=True)
         self.assertEqual(ergebnis["fehler_kurz"], "Repository nicht erreichbar")
@@ -1366,17 +1425,26 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.anfrage("/apps/html/../../etc/passwd")[0], 404)
         self.assertEqual(self.anfrage("/apps/html/%2e%2e/%2e%2e/etc/passwd")[0], 404)
 
-    def test_tastatur_training_wie_maus_training(self):
-        ordner = os.path.join(self.tmp, "tastatur-training-main")
+    def test_maus_und_tastatur_training(self):
+        ordner = os.path.join(self.tmp, "maus-und-tastatur-training-main")
         os.makedirs(ordner)
-        with open(os.path.join(ordner, "Tastatur-Training.html"), "w") as d:
-            d.write("Tippen")
+        for name, text in (("index.html", "Start"), ("Maus-Training.html", "Klicken"),
+                           ("Tastatur-Training.html", "Tippen")):
+            with open(os.path.join(ordner, name), "w") as d:
+                d.write(text)
+        # alte Einzelordner werden nicht mehr gefunden
+        os.makedirs(os.path.join(self.tmp, "maus-training"))
         self.zentrale.suchorte = [self.tmp]
-        app = self.zentrale.app("tastatur-training")
-        self.assertEqual((app["art"], app["repo"]), ("statisch", "Obi-Wahn/tastatur-training"))
+        app = self.zentrale.app(TRAINING)
+        self.assertEqual((app["art"], app["repo"]), ("statisch", "Obi-Wahn/maus-und-tastatur-training"))
+        ids = [a["id"] for a in self.zentrale.konfig.alle_apps()]
+        self.assertNotIn("maus-training", ids)
+        self.assertNotIn("tastatur-training", ids)
         self.assertEqual(self.zentrale.ordner(app), ordner)
-        self.assertEqual(self.zentrale.adresse(app, "localhost"), "/apps/tastatur-training/Tastatur-Training.html")
-        self.assertEqual(self.anfrage("/apps/tastatur-training/Tastatur-Training.html"), (200, b"Tippen"))
+        self.assertEqual(self.zentrale.adresse(app, "localhost"), f"/apps/{TRAINING}/index.html")
+        self.assertEqual(self.anfrage(f"/apps/{TRAINING}/index.html"), (200, b"Start"))
+        self.assertEqual(self.anfrage(f"/apps/{TRAINING}/Maus-Training.html"), (200, b"Klicken"))
+        self.assertEqual(self.anfrage(f"/apps/{TRAINING}/Tastatur-Training.html"), (200, b"Tippen"))
 
     def test_statische_app_zwischenspeicher_und_gzip(self):
         import gzip
@@ -1733,7 +1801,7 @@ class SicherungTest(unittest.TestCase):
         teile = {t["id"]: t for t in sicherung.teile(self.z)}
         self.assertEqual(set(teile), {"zentrale", "zeitstrahl-werkstatt", "challenge-plattform",
                                       "scratch-anleitungen", "netzwerkstatt"})
-        self.assertNotIn("maus-training", teile)
+        self.assertNotIn(TRAINING, teile)
         self.assertGreater(teile["scratch-anleitungen"]["gross"]["groesse"], 5000)
 
     def test_sichern_und_wiederherstellen(self):
@@ -2084,17 +2152,17 @@ class UpdatesPruefenTest(unittest.TestCase):
 
     def test_alle_aktualisieren_nur_apps_mit_neuem(self):
         z = self.zentrale
-        for app_id in ("maus-training", "zeitstrahl-werkstatt"):
+        for app_id in (TRAINING, "zeitstrahl-werkstatt"):
             ordner = os.path.join(self.tmp, app_id)
             os.makedirs(ordner)
             z.konfig.app_setzen(app_id, ordner=ordner)
-        z.versionen = {"maus-training": {"aktuell": False}, "zeitstrahl-werkstatt": {"aktuell": True},
+        z.versionen = {TRAINING: {"aktuell": False}, "zeitstrahl-werkstatt": {"aktuell": True},
                        "netzwerkstatt": {"aktuell": False}}  # nicht installiert
         with mock.patch.object(einstellungen, "ist_app_ordner", return_value=True), \
                 mock.patch.object(z, "aktualisieren") as aktualisieren_mock:
             gestartet = z.alle_aktualisieren()
-        aktualisieren_mock.assert_called_once_with("maus-training")
-        self.assertEqual(gestartet, [z.app("maus-training")["name"]])
+        aktualisieren_mock.assert_called_once_with(TRAINING)
+        self.assertEqual(gestartet, [z.app(TRAINING)["name"]])
 
 
 if __name__ == "__main__":
