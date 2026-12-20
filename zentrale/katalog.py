@@ -77,7 +77,7 @@ APPS = [
     {
         "id": "maus-und-tastatur-training",
         "name": "Maus- und Tastatur-Training",
-        "symbol": "🖱️",
+        "symbol": "⌨️🖱️",  # zwei Zeichen: Tastatur groß, Maus klein darüber
         "beschreibung": "Maus und Tastatur üben: klicken, ziehen, scrollen, tippen und Tastenkürzel.",
         "repo": "Obi-Wahn/maus-und-tastatur-training",
         "ordnernamen": ["maus-und-tastatur-training"],

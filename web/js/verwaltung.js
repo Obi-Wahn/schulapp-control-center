@@ -41,6 +41,20 @@
   }
 
   // Ein/Aus-Symbol als SVG: Die Zeichen ⏻/⏼ fehlen in vielen Schriften (z. B. auf Android).
+  // Ein Symbol aus zwei Emojis (z. B. ⌨️🖱️) wird übereinandergelegt:
+  // das erste groß, das zweite kleiner unten rechts darauf.
+  function symbolFuellen(knoten, symbol) {
+    const teile = window.Intl && Intl.Segmenter
+      ? Array.from(new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(symbol || ''), s => s.segment)
+      : [symbol];
+    if (teile.length !== 2) { knoten.textContent = symbol; return knoten; }
+    knoten.classList.add('doppelt');
+    const erstes = document.createElement('span'); erstes.textContent = teile[0];
+    const zweites = document.createElement('span'); zweites.className = 'zweites'; zweites.textContent = teile[1];
+    knoten.append(erstes, zweites);
+    return knoten;
+  }
+
   function einAusSymbol() {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
@@ -203,7 +217,7 @@
       el('button', { type: 'button', title: 'Nach unten', 'aria-label': `${app.name} nach unten`, disabled: index === anzahl - 1, onclick: () => verschieben(index, 1), text: '▼' })));
 
     return el('article', { klasse: 'app' + (app.installiert ? '' : ' aus'), 'aria-label': app.name },
-      el('div', { klasse: 'symbol', 'aria-hidden': 'true', text: app.symbol }),
+      symbolFuellen(el('div', { klasse: 'symbol', 'aria-hidden': 'true' }), app.symbol),
       el('div', {},
         el('div', { klasse: 'titelzeile' },
           el('h2', { text: app.name }),
