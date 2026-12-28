@@ -1574,6 +1574,70 @@ class MitbeendenTest(unittest.TestCase):
         self.assertEqual(waechter.stoppen(os.path.join(tmp, "fehlt.json")), [])
 
 
+class VersionsnummernTest(unittest.TestCase):
+    """Statt der Commit-Kurzform steht die Versionsnummer da, wenn sie genau zum Stand gehört."""
+
+    ALT, NEU, TAG = "a" * 40, "b" * 40, "c" * 40
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        aktualisieren._cache.clear()
+        self.addCleanup(aktualisieren._cache.clear)
+        self.app = {"id": "heft", "repo": "Beispiel/heft", "update": "zweig"}
+
+    def vergleich(self, tags, installiert):
+        """tags: Liste (Name, sha) oder None, wenn die Abfrage scheitert."""
+        with open(os.path.join(self.tmp, aktualisieren.STAND_DATEI), "w") as datei:
+            json.dump(installiert, datei)
+
+        def holen(url, roh=False, zeitlimit=30):
+            if url.endswith("/repos/Beispiel/heft"):
+                return {"default_branch": "main"}
+            if url.endswith("/commits/main"):
+                return {"sha": self.NEU, "commit": {"committer": {"date": "2026-12-26T10:00:00Z"}}}
+            if "/info/refs" in url and tags is not None:
+                zeilen = [f"{self.NEU} HEAD\0symref=HEAD:refs/heads/main", f"{self.NEU} refs/heads/main"]
+                zeilen += [f"{sha} refs/tags/{name}" for name, sha in tags]
+                return ("001e# service=git-upload-pack\n0000"
+                        + "".join(f"{len(z) + 5:04x}{z}\n" for z in zeilen) + "0000").encode()
+            raise aktualisieren.UpdateFehler("Keine Verbindung")
+
+        with mock.patch.object(aktualisieren, "_holen", side_effect=holen):
+            return aktualisieren.vergleich(self.app, self.tmp, frisch=True)
+
+    def test_schon_installierter_stand_bekommt_seine_nummer(self):
+        e = self.vergleich([("v1.0.0", self.ALT), ("v1.1.0", self.NEU)], {"version": "bbbbbbb", "sha": self.NEU})
+        self.assertEqual(e["installiert"]["version"], "v1.1.0")
+        self.assertTrue(e["aktuell"])
+
+    def test_aeltere_installation_zeigt_ihre_eigene_nummer(self):
+        e = self.vergleich([("v1.0.0", self.ALT), ("v1.1.0", self.NEU)], {"version": "aaaaaaa", "sha": self.ALT})
+        self.assertEqual((e["installiert"]["version"], e["neu"]["version"]), ("v1.0.0", "v1.1.0"))
+        self.assertFalse(e["aktuell"])
+
+    def test_ohne_passende_nummer_bleibt_die_kurzform(self):
+        for tags in ([], [("v1.0.0", self.ALT)], [("neueste", self.NEU), ("2026", self.NEU)]):
+            with self.subTest(tags=tags):
+                e = self.vergleich(tags, {"version": "bbbbbbb", "sha": self.NEU})
+                self.assertEqual(e["installiert"]["version"], "bbbbbbb")
+                self.assertEqual(e["neu"]["version"], "bbbbbbb")
+
+    def test_tag_mit_text_zeigt_auf_den_commit_dahinter(self):
+        e = self.vergleich([("v2.0", self.TAG), ("v2.0^{}", self.NEU)], {"version": "bbbbbbb", "sha": self.NEU})
+        self.assertEqual(e["installiert"]["version"], "v2.0")
+
+    def test_mehrere_nummern_die_hoechste_zaehlt(self):
+        self.assertEqual(aktualisieren._beste_nummer(["v1.9.0", "v1.10.0", "v1.10.0-beta", "latest"]), "v1.10.0")
+        self.assertIsNone(aktualisieren._beste_nummer(["latest"]))
+
+    def test_nummern_nicht_erreichbar(self):
+        e = self.vergleich(None, {"version": "v1.1.0", "sha": self.NEU})
+        self.assertEqual(e["installiert"]["version"], "v1.1.0")  # gemerkte Nummer bleibt
+        self.assertTrue(e["aktuell"])
+        self.assertIsNone(e["fehler"])
+
+
 class SelbstUpdateTest(unittest.TestCase):
     """„Updates prüfen“ und „Zentrale aktualisieren“ für die Zentrale selbst."""
 
@@ -1649,6 +1713,10 @@ class SelbstUpdateTest(unittest.TestCase):
         daten = z.uebersicht("localhost")["selbst"]
         self.assertTrue(daten["kann_aktualisieren"])
         self.assertFalse(daten["version"]["aktuell"])
+        # Trägt der neue Stand eine Versionsnummer, steht sie da
+        self.git(quelle, "tag", "v1.2.0")
+        self.git(basis, "fetch", "-q", "--tags")
+        self.assertEqual(aktualisieren.vergleich(server.SELBST, basis)["neu"]["version"], "v1.2.0")
 
         z.zentrale_aktualisieren()
         auftrag = self.abwarten(z)

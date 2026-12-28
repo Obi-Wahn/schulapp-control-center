@@ -225,8 +225,52 @@ def repo_erkennen(repo):
     return ergebnis
 
 
+# ---------- Versionsnummern (Tags wie v1.58.1) ----------
+
+NUMMER = re.compile(r"[vV]?\d+(\.\d+)+([-+.]?[0-9A-Za-z][0-9A-Za-z.+\-]*)?")
+# Zeile der git-Antwort: vierstellige Länge, Commit, Name; „^{}“ nennt bei Tags mit Text den Commit dahinter
+TAG_ZEILE = re.compile(rb"^[0-9a-f]{4}([0-9a-f]{40,64}) refs/tags/([^\s^]+)(\^\{\})?$", re.MULTILINE)
+
+
+def _beste_nummer(namen):
+    """Die höchste Versionsnummer aus einer Liste von Tags oder None. Fertige Versionen vor „-beta“."""
+    nummern = [n for n in namen if NUMMER.fullmatch(n)]
+
+    def rang(name):
+        zahlen = re.match(r"[vV]?(\d+(?:\.\d+)+)", name).group(1)
+        return [int(z) for z in zahlen.split(".")], "-" not in name, name
+
+    return max(nummern, key=rang, default=None)
+
+
+def _nummern_holen(repo):
+    """Welcher Commit welche Versionsnummer trägt: {sha: "v1.58.1"}. None, wenn GitHub nicht antwortet.
+
+    Fragt wie git selbst. Das ist eine einzige Abfrage für alle Tags und zählt
+    nicht zu den 60 Abfragen pro Stunde der GitHub-API.
+    """
+    try:
+        antwort = _holen(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", roh=True)
+    except UpdateFehler:
+        return None  # die Nummer ist nur Anzeige, das Prüfen soll daran nicht scheitern
+    commits = {}
+    for sha, name, dahinter in TAG_ZEILE.findall(antwort):
+        name = name.decode("utf-8", "replace")
+        if dahinter or name not in commits:
+            commits[name] = sha.decode()
+    namen = {}
+    for name, sha in commits.items():
+        namen.setdefault(sha, []).append(name)
+    nummern = {sha: _beste_nummer(liste) for sha, liste in namen.items()}
+    return {sha: nummer for sha, nummer in nummern.items() if nummer}
+
+
 def neuester_stand(app, frisch=False):
-    """Was auf GitHub der neueste Stand ist: {version, datum, ...}."""
+    """Was auf GitHub der neueste Stand ist: {version, datum, ...}.
+
+    Beim Hauptzweig ist die Version die Versionsnummer, die genau zu diesem
+    Commit gehört, sonst die Kurzform des Commits.
+    """
     schluessel = (app["repo"], app["update"])
     if not frisch and schluessel in _cache and time.time() - _cache[schluessel][0] < CACHE_SEKUNDEN:
         return _cache[schluessel][1]
@@ -235,7 +279,9 @@ def neuester_stand(app, frisch=False):
         info = _repo_holen(repo)
         zweig = info.get("default_branch") or "main"
         commit = _repo_holen(repo, f"/commits/{zweig}")
-        stand = {"version": commit["sha"][:7], "sha": commit["sha"],
+        nummern = _nummern_holen(repo)
+        stand = {"version": (nummern or {}).get(commit["sha"]) or commit["sha"][:7], "sha": commit["sha"],
+                 "nummern": nummern,
                  "datum": commit["commit"]["committer"]["date"][:10],
                  "download": f"{API}/repos/{repo}/zipball/{commit['sha']}"}
     else:
@@ -330,7 +376,8 @@ def vergleich(app, ordner, frisch=False):
         fehlend = _git(ordner, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
         ergebnis["aktuell"] = fehlend == "0"
         if fehlend.isdigit() and fehlend != "0":
-            ergebnis["neu"] = {"version": f"{fehlend} neue Änderung(en)"}
+            nummer = _beste_nummer(_git(ordner, "tag", "--points-at", "@{u}").stdout.split())
+            ergebnis["neu"] = {"version": nummer or f"{fehlend} neue Änderung(en)"}
         return ergebnis
     try:
         neu = neuester_stand(app, frisch)
@@ -341,6 +388,9 @@ def vergleich(app, ordner, frisch=False):
     installiert = ergebnis["installiert"] or {}
     if installiert.get("sha"):
         ergebnis["aktuell"] = installiert["sha"] == neu.get("sha")
+        if neu.get("nummern") is not None:
+            # Auch für Apps, die vor den Versionsnummern oder vor dem Release geholt wurden
+            installiert["version"] = neu["nummern"].get(installiert["sha"]) or installiert["sha"][:7]
     elif installiert.get("version") not in (None, "unbekannt"):
         ergebnis["aktuell"] = installiert["version"] == neu["version"]
     return ergebnis
