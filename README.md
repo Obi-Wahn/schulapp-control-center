@@ -101,7 +101,7 @@ Je App gibt es die wichtigsten Knöpfe direkt auf der Karte (Starten oder Stoppe
 
 - **Zustand:** läuft, gestoppt, abgebrochen, nicht installiert. „Läuft, aber nicht über die Zentrale gestartet“ heißt: Die App wurde von Hand gestartet. Sie erscheint trotzdem auf der Startseite, lässt sich aber nur in ihrem eigenen Fenster beenden.
 - **Starten, Stoppen, Neu starten.**
-- **Version und Updates:** installierte Version und ob es auf GitHub eine neuere gibt. **Updates prüfen** oben fragt GitHub sofort.
+- **Version und Updates:** installierte Version und ob es auf GitHub eine neuere gibt. Hat der installierte Stand auf GitHub eine Versionsnummer (Release oder Tag wie `v1.2.0`), steht sie da, sonst die Kurzform des Commits (z. B. `9c8cbf0`). **Updates prüfen** oben fragt GitHub sofort.
 - **Aktualisieren:** holt den neuesten Stand. Läuft die App, stoppt die Zentrale sie dafür und startet sie danach wieder.
   - Mit git geholte Apps: `git pull --ff-only`.
   - Als ZIP geholte Apps: Die Zentrale lädt den neuesten Stand (Hauptzweig, beim Coding-Wettbewerb das neueste Release, bei der NetzWerkstatt das Release-Paket für dieses System) und kopiert die Dateien in den Ordner. Daten und Einstellungsdateien der App werden dabei nie überschrieben, und es wird nichts gelöscht.
