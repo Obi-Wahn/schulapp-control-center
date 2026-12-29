@@ -8,7 +8,8 @@ von keinem Update angefasst. Darin stehen:
 - je App: Ordner, für Schüler sichtbar, beim Start mitstarten,
   und die Werte, die nur die Zentrale kennt (z. B. Port der NetzWerkstatt)
 - selbst ergänzte Apps
-- Unterrichtsprofile: welche Apps die Klasse in einer Stunde sieht
+- Unterrichtsprofile: welche Apps die Klasse in einer Stunde sieht (je Lehrkraft)
+- Klassen mit Klassencode (siehe klassen.py)
 """
 
 import copy
@@ -31,8 +32,10 @@ STANDARD = {
     "eigene_apps": [],
     "profile": [],
     "konten": [],  # siehe konto.py
+    "klassen": [],  # siehe klassen.py
 }
-MAX_PROFILE = 30
+MAX_PROFILE = 30  # je Lehrkraft
+MAX_PROFILE_GESAMT = 600
 
 EIGENE_ARTEN = ("link", "ordner", "server")
 ID_MUSTER = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -60,6 +63,9 @@ class Konfig:
                 daten["eigene_apps"] = [a for a in gelesen["eigene_apps"] if isinstance(a, dict)]
             if isinstance(gelesen.get("profile"), list):
                 daten["profile"] = [p for p in gelesen["profile"] if isinstance(p, dict) and p.get("id")]
+            if isinstance(gelesen.get("klassen"), list):
+                daten["klassen"] = [k for k in gelesen["klassen"] if isinstance(k, dict) and k.get("id")
+                                    and k.get("code") and k.get("haupt")]
             if isinstance(gelesen.get("konten"), list):
                 daten["konten"] = [k for k in gelesen["konten"] if isinstance(k, dict) and k.get("id")
                                    and k.get("benutzername") and k.get("passwort") and k.get("rolle") in ("admin", "lehrkraft")]
@@ -271,8 +277,11 @@ class Konfig:
                 return profil
         raise LookupError("Dieses Profil gibt es nicht (mehr).")
 
-    def profil_speichern(self, eintrag):
-        """Neues Profil anlegen oder vorhandenes ändern. Gibt die ID zurück."""
+    def profil_speichern(self, eintrag, besitzer=None):
+        """Neues Profil anlegen oder vorhandenes ändern. Gibt die ID zurück.
+
+        „besitzer“ ist das Konto, dem das Profil gehört (None: Profil von vor den Konten).
+        """
         name = _text(eintrag, "name", pflicht=True, laenge=40)
         apps = eintrag.get("apps")
         if not isinstance(apps, list):
@@ -280,14 +289,17 @@ class Konfig:
         bekannt = [a["id"] for a in self.alle_apps()]
         apps = [a for a in bekannt if a in {str(x) for x in apps}]
         with self.sperre:
-            if any(p["name"].lower() == name.lower() and p["id"] != eintrag.get("id") for p in self.profile):
+            eigene = [p for p in self.profile if p.get("besitzer") == besitzer]
+            if any(p["name"].lower() == name.lower() and p["id"] != eintrag.get("id") for p in eigene):
                 raise ValueError(f"Ein Profil „{name}“ gibt es schon.")
             neu = {"name": name, "apps": apps, "starten": bool(eintrag.get("starten"))}
+            if besitzer:
+                neu["besitzer"] = besitzer
             if eintrag.get("id"):
                 profil = self.profil(str(eintrag["id"]))
                 profil.update(neu)
             else:
-                if len(self.profile) >= MAX_PROFILE:
+                if len(eigene) >= MAX_PROFILE or len(self.profile) >= MAX_PROFILE_GESAMT:
                     raise ValueError(f"Mehr als {MAX_PROFILE} Profile gehen nicht.")
                 neu["id"] = freie_id(name, {p["id"] for p in self.profile})
                 self.profile.append(neu)

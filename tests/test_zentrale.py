@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, klassen as klassen_modul, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1295,7 +1295,7 @@ class KontenTest(unittest.TestCase):
 
     def test_lehrkraft_anlegen_und_startpasswort(self):
         k = self.neu()
-        admin = k.einrichten("Herr Henze", "henze", "geheim12")
+        admin = k.einrichten("Herr Wagner", "wagner", "geheim12")
         kid, start = k.anlegen("Frau Müller", "Mueller")
         self.assertRegex(start, r"^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$")
         with self.assertRaisesRegex(ValueError, "gibt es schon"):
@@ -1362,7 +1362,7 @@ class KontenTest(unittest.TestCase):
 
     def test_sicherung_bringt_konten_mit(self):
         hier = {"zentrale": {}, "apps": {}, "konten": [{"id": "a1", "benutzername": "admin", "rolle": "admin", "passwort": "h"}]}
-        gesichert = [{"id": "b2", "benutzername": "henze", "rolle": "admin", "passwort": "h2"},
+        gesichert = [{"id": "b2", "benutzername": "wagner", "rolle": "admin", "passwort": "h2"},
                      {"id": "c3", "benutzername": "mueller", "rolle": "lehrkraft", "passwort": "h3"}]
         neu = sicherung.zentrale_zusammenfuehren(hier, {"zentrale": {}, "apps": {}, "konten": gesichert})
         self.assertEqual(neu["konten"], gesichert)
@@ -1372,6 +1372,36 @@ class KontenTest(unittest.TestCase):
             neu = sicherung.zentrale_zusammenfuehren(hier, alt)
             self.assertEqual(neu["konten"], hier["konten"])
             self.assertNotIn("passwort", neu["zentrale"])
+        # Bleiben die Konten von hier, gehen fremde Klassen und Profile an den Admin von hier
+        alt = {"zentrale": {}, "apps": {}, "konten": [gesichert[1]],
+               "klassen": [{"id": "k1", "name": "5a", "code": "ABCDE", "haupt": "c3", "zugriff": ["c3", "a1"], "apps": []}],
+               "profile": [{"id": "p1", "name": "X", "apps": [], "besitzer": "c3"}]}
+        neu = sicherung.zentrale_zusammenfuehren(hier, alt)
+        self.assertEqual(neu["klassen"][0]["haupt"], "a1")
+        self.assertEqual(neu["klassen"][0]["zugriff"], [])
+        self.assertIsNone(neu["profile"][0]["besitzer"])
+
+
+class KlassenTest(unittest.TestCase):
+    def test_code_und_bremse(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        k = konfig.Konfig(os.path.join(tmp, "z.json"))
+        konten = konto.Konto(k)
+        kl = klassen_modul.Klassen(k, konten)
+        lehrkraft = konten.konto(konten.einrichten("A", "admin", "geheim12"))
+        klasse = kl.anlegen(lehrkraft, "5a")
+        with self.assertRaisesRegex(ValueError, "schon"):
+            kl.anlegen(lehrkraft, " 5A ")
+        self.assertEqual(klassen_modul.code_bereinigen(" ab-c d1 "), "ABCD1")
+        self.assertIs(kl.nach_code(klasse["code"].lower(), "1.1.1.1"), klasse)
+        for _ in range(klassen_modul.FALSCH_VERSUCHE):
+            self.assertIsNone(kl.nach_code("ZZZZZ", "1.1.1.1"))
+        with self.assertRaises(PermissionError):
+            kl.nach_code(klasse["code"], "1.1.1.1")
+        self.assertIs(kl.nach_code(klasse["code"], "2.2.2.2"), klasse)
+        # Gespeichert und wieder geladen
+        self.assertEqual(konfig.Konfig(os.path.join(tmp, "z.json")).daten["klassen"][0]["code"], klasse["code"])
 
 
 class ServerTest(unittest.TestCase):
@@ -1410,13 +1440,13 @@ class ServerTest(unittest.TestCase):
         return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(), urllib.request.ProxyHandler({}))
 
     def test_konten_und_rechte(self):
-        self.assertEqual(self.anfrage("/api/einrichten", {"name": "Herr Henze", "benutzername": "henze",
+        self.assertEqual(self.anfrage("/api/einrichten", {"name": "Herr Wagner", "benutzername": "wagner",
                                                           "passwort": "geheim12"})[0], 200)
         status, inhalt = self.anfrage("/api/konten", {"name": "Frau Müller", "benutzername": "mueller"})
         self.assertEqual(status, 200, inhalt)
         start = json.loads(inhalt)["startpasswort"]
         konten = json.loads(self.anfrage("/api/konten")[1])["konten"]
-        self.assertEqual([k["benutzername"] for k in konten], ["henze", "mueller"])
+        self.assertEqual([k["benutzername"] for k in konten], ["wagner", "mueller"])
         self.assertNotIn("passwort", konten[0])
         ordner = os.path.join(self.tmp, "seite")
         os.makedirs(ordner)
@@ -1442,7 +1472,7 @@ class ServerTest(unittest.TestCase):
         # Nur Admin
         for pfad, daten in (("/api/konten", {"name": "X", "benutzername": "xx"}),
                             (f"/api/apps/{app_id}/stoppen", {}), (f"/api/apps/{app_id}/einstellungen", {"sichtbar": False}),
-                            ("/api/zentrale", {"name": "Neu"}), ("/api/eigene-apps", {}), ("/api/profile", {"name": "P"}),
+                            ("/api/zentrale", {"name": "Neu"}), ("/api/eigene-apps", {}),
                             ("/api/alle-stoppen", {}), ("/api/beenden", {}), ("/api/system/neustarten", {}),
                             ("/api/zentrale-aktualisieren", {}), ("/api/sicherung/wiederherstellen", {})):
             with self.subTest(pfad=pfad):
@@ -1473,6 +1503,74 @@ class ServerTest(unittest.TestCase):
         z.konfig.app_setzen(app["id"], passwort_fuer_lehrkraefte=True)
         # Jetzt darf sie fragen (die App ist hier nicht installiert, daher „kein Passwort“ statt „verboten“)
         self.assertEqual(self.anfrage(f"/api/apps/{app['id']}/passwort")[0], 404)
+
+    def test_klassen_und_startseite(self):
+        z = self.zentrale
+        admin = z.konto.einrichten("Admin", "admin", "geheim12")
+        mueller, _ = z.konto.anlegen("Frau Müller", "mueller")
+        z.konto.eigenes_passwort(mueller, "mueller-pw1")
+        becker, _ = z.konto.anlegen("Herr Becker", "becker")
+        z.konto.eigenes_passwort(becker, "becker-pw1")
+        ordner = os.path.join(self.tmp, "seite")
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "index.html"), "w") as d:
+            d.write("Hallo")
+        ids = []
+        for name in ("Eins", "Zwei"):
+            ids.append(z.eigene_app_speichern({"art": "ordner", "name": name, "ordner": ordner, "startdatei": "index.html"}))
+        # Ohne Klassen: Startseite wie früher
+        start = json.loads(self.anfrage("/api/startseite")[1])
+        self.assertFalse(start["klassen"])
+        self.assertTrue(set(ids) <= {a["id"] for a in start["apps"]})
+
+        # Frau Müller legt eine Klasse an
+        self.oeffner = self.konto_oeffner()
+        self.assertEqual(self.anfrage("/api/anmelden", {"benutzername": "mueller", "passwort": "mueller-pw1"})[0], 200)
+        status, inhalt = self.anfrage("/api/klassen", {"name": "7b Informatik"})
+        self.assertEqual(status, 200, inhalt)
+        klasse = json.loads(inhalt)
+        self.assertRegex(klasse["code"], r"^[A-Z2-9]{5}$")
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/apps", {"apps": [ids[0]]})[0], 200)
+        # Ein Profil für sich, auf die Klasse angewendet
+        pid = json.loads(self.anfrage("/api/profile", {"name": "Nur Zwei", "apps": [ids[1]]})[1])["id"]
+        self.assertEqual(self.anfrage(f"/api/profile/{pid}/anwenden", {})[0], 403)  # ohne Klasse nicht
+        self.assertEqual(self.anfrage(f"/api/profile/{pid}/anwenden", {"klasse": klasse["id"]})[0], 200)
+        uebersicht = json.loads(self.anfrage("/api/verwaltung")[1])
+        self.assertEqual([k["name"] for k in uebersicht["klassen"]], ["7b Informatik"])
+        self.assertEqual(uebersicht["klassen"][0]["profil_aktiv"], pid)
+        self.assertEqual([p["id"] for p in uebersicht["profile"]["liste"]], [pid])
+
+        # Schülerseite: ohne Code nichts, mit Code genau die Apps der Klasse
+        start = json.loads(self.anfrage("/api/startseite")[1])
+        self.assertTrue(start["klassen"])
+        self.assertEqual(start["apps"], [])
+        code = klasse["code"]
+        start = json.loads(self.anfrage(f"/api/startseite?klasse={code[:2].lower()}-{code[2:]}")[1])
+        self.assertEqual(start["klasse"]["name"], "7b Informatik")
+        self.assertEqual([a["id"] for a in start["apps"]], [ids[1]])
+        self.assertTrue(json.loads(self.anfrage("/api/startseite?klasse=XXXXX")[1])["code_falsch"])
+
+        # Herr Becker sieht die Klasse nicht und darf sie nicht ändern, bis er Zugriff bekommt
+        self.oeffner = self.konto_oeffner()
+        self.assertEqual(self.anfrage("/api/anmelden", {"benutzername": "becker", "passwort": "becker-pw1"})[0], 200)
+        self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["klassen"], [])
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/apps", {"apps": []})[0], 403)
+        self.assertEqual(self.anfrage(f"/api/profile/{pid}/anwenden", {"klasse": klasse["id"]})[0], 403)
+        z.klassen.lehrkraefte_setzen(z.konto.konto(mueller), klasse["id"], zugriff=[becker])
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/apps", {"apps": ids})[0], 200)
+        # Zugriff heißt mitpflegen, aber nicht verwalten oder löschen
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/lehrkraefte", {"zugriff": []})[0], 403)
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/entfernen", {})[0], 403)
+        neuer = json.loads(self.anfrage(f"/api/klassen/{klasse['id']}/code", {})[1])["code"]
+        self.assertNotEqual(neuer, code)
+        self.assertTrue(json.loads(self.anfrage(f"/api/startseite?klasse={code}")[1])["code_falsch"])
+
+        # Konto gelöscht: Der Admin übernimmt die Klasse, die Profile des Kontos sind weg
+        z.konto.entfernen(mueller, admin)
+        z.klassen.konto_entfernt(mueller, admin)
+        self.assertEqual(z.klassen.klasse(klasse["id"])["haupt"], admin)
+        self.assertEqual(z.klassen.klasse(klasse["id"])["zugriff"], [becker])
+        self.assertEqual(z.konfig.profile, [])
 
     def test_ablauf(self):
         # Ohne Anmeldung keine Verwaltung

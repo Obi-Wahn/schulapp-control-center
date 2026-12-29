@@ -238,6 +238,23 @@ def lesen(pfad):
 
 # ---------- Wiederherstellen ----------
 
+def _klassen_an_konten_anpassen(neu):
+    """Klassen und Profile, deren Lehrkraft es nicht (mehr) gibt, gehen an den ersten Admin."""
+    konten = [k for k in neu.get("konten", []) if isinstance(k, dict)]
+    ids = {k.get("id") for k in konten}
+    admin = next((k.get("id") for k in konten if k.get("rolle") == "admin" and not k.get("gesperrt")), None)
+    klassen = neu.get("klassen") if isinstance(neu.get("klassen"), list) else []
+    for klasse in klassen:
+        if not isinstance(klasse, dict):
+            continue
+        if klasse.get("haupt") not in ids and admin:
+            klasse["haupt"] = admin
+        klasse["zugriff"] = [z for z in klasse.get("zugriff", []) if z in ids and z != klasse.get("haupt")]
+    for profil in neu.get("profile", []) if isinstance(neu.get("profile"), list) else []:
+        if isinstance(profil, dict) and profil.get("besitzer") and profil["besitzer"] not in ids:
+            profil["besitzer"] = None
+
+
 def zentrale_zusammenfuehren(aktuell, gesichert):
     """Einstellungen und Konten aus der Sicherung, aber Ordner und Port von diesem Rechner."""
     if not isinstance(gesichert, dict):
@@ -255,6 +272,7 @@ def zentrale_zusammenfuehren(aktuell, gesichert):
     if not any(isinstance(k, dict) and k.get("rolle") == "admin" and k.get("passwort") and not k.get("gesperrt")
                for k in gesicherte):
         neu["konten"] = copy.deepcopy(aktuell.get("konten", []))
+    _klassen_an_konten_anpassen(neu)
     for schluessel in ZENTRALE_BLEIBT:
         if schluessel in aktuell.get("zentrale", {}):
             neu["zentrale"][schluessel] = aktuell["zentrale"][schluessel]

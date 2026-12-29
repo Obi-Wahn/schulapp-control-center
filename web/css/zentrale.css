@@ -200,6 +200,18 @@ label.schalter input { width: auto; }
 @media (max-width: 640px) {
   .qr-flaeche { flex-direction: column; text-align: center; gap: 14px; padding: 18px 16px; }
 }
+.code-formular {
+  max-width: 460px; margin: 40px auto; padding: 28px;
+  background: var(--flaeche); border: 1px solid var(--linie); border-radius: 18px; box-shadow: var(--schatten);
+}
+.code-formular label { font-size: 1.3rem; font-weight: 700; margin: 0; }
+.code-zeile { display: flex; gap: 10px; margin-top: .8em; }
+.code-zeile input { font-size: 1.6rem; letter-spacing: .15em; text-transform: uppercase; text-align: center; flex: 1; min-width: 0; }
+.code-zeile button { font-size: 1.2rem; padding-inline: 1.2em; }
+.klasse-zeile {
+  max-width: 1100px; margin: 0 auto; padding: 8px 20px 0;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 1.1rem;
+}
 .leer {
   max-width: 640px; margin: 60px auto; padding: 0 20px; text-align: center; color: var(--text-leise);
 }
@@ -450,3 +462,20 @@ body.lehrkraft .nur-admin { display: none !important; }
 .konto-neu-felder label { margin-top: 0; }
 @media (max-width: 640px) { .konto-neu-felder { grid-template-columns: 1fr; } }
 #konto-neu-formular { padding: 0; }
+
+/* ---------- Klassen ---------- */
+
+.klassen-leiste .profile-kopf button { margin-left: auto; }
+.klassen-liste { display: flex; flex-direction: column; gap: 10px; }
+.klassen-liste:empty { display: none; }
+.klasse-karte { border: 1px solid var(--linie); border-radius: 14px; padding: 12px 14px; background: var(--hg); }
+.klasse-kopf { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.klasse-kopf h3 { font-size: 1.1rem; margin: 0; }
+.klasse-kopf .knoepfe { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.klassencode { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; letter-spacing: .12em;
+  background: var(--akzent-hell); color: var(--text); padding: .15em .5em; border-radius: 8px; }
+.klassencode.gross { display: inline-block; font-size: clamp(2rem, 6vw, 3.4rem); margin-top: .1em; }
+.klasse-wer { font-size: .9rem; margin: .3em 0 .6em; }
+.klasse-apps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: .6em; }
+.klasse-apps label.schalter { margin: 0; font-size: .95rem; }
+.klasse-qr .qr-flaeche { margin: 12px 0 0; box-shadow: none; }

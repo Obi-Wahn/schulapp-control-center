@@ -89,6 +89,8 @@ Die Schülerinnen und Schüler öffnen die Adresse aus dem Fenster, z. B. `http:
 
 Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sichtbar ist. Sie aktualisiert sich von selbst: Startet die Lehrkraft eine App, erscheint die Kachel nach wenigen Sekunden. Einstellen lässt sich auf der Startseite nichts.
 
+Gibt es [Klassen](#klassen), fragt die Startseite zuerst nach dem **Klassencode** und zeigt danach nur die Apps dieser Klasse. Das Gerät merkt sich den Code, **Klasse wechseln** fragt neu. Der QR-Code einer Klasse führt direkt hinein (`…/?klasse=CODE`).
+
 ## Die Verwaltung
 
 Oben in der Kopfleiste stehen **Schüleransicht**, **Updates prüfen** und **＋ App hinzufügen**. Seltener Gebrauchtes liegt im Menü **☰ Mehr**: **Konten der Lehrkräfte**, **Einstellungen der Zentrale**, **Sicherung**, **Mein Konto** und **Abmelden**. Daneben steht, wer gerade angemeldet ist.
@@ -114,7 +116,7 @@ Je App gibt es die wichtigsten Knöpfe direkt auf der Karte (Starten oder Stoppe
 - **Mitstarten:** die App beim Start der Zentrale gleich mitstarten.
 - **▲ ▼:** Reihenfolge der Kacheln.
 
-**Unterrichtsprofile** über den Apps: Ein Profil merkt sich, welche Apps die Klasse sehen soll, z. B. „Scratch-AG“ nur mit Scratch-Anleitungen und Maus- und Tastatur-Training oder „Geschichte 7b“ nur mit der Zeitstrahl-Werkstatt. Ein Klick auf das Profil blendet genau diese Apps ein und alle anderen aus, ohne etwas zu stoppen. Die Startseite der Klasse zeigt die Änderung nach spätestens zehn Sekunden. **＋ Auswahl als Profil speichern** übernimmt die gerade sichtbaren Apps, ✎ ändert oder löscht ein Profil. Auf Wunsch startet ein Profil gestoppte Apps gleich mit. **Alle zeigen** blendet wieder alles ein. Das gerade passende Profil ist farbig hervorgehoben.
+**Unterrichtsprofile** über den Apps (sobald es Klassen gibt, stehen sie an jeder Klasse, siehe unten): Ein Profil merkt sich, welche Apps die Klasse sehen soll, z. B. „Scratch-AG“ nur mit Scratch-Anleitungen und Maus- und Tastatur-Training oder „Geschichte 7b“ nur mit der Zeitstrahl-Werkstatt. Ein Klick auf das Profil blendet genau diese Apps ein und alle anderen aus, ohne etwas zu stoppen. Die Startseite der Klasse zeigt die Änderung nach spätestens zehn Sekunden. **＋ Auswahl als Profil speichern** übernimmt die gerade sichtbaren Apps, ✎ ändert oder löscht ein Profil. Auf Wunsch startet ein Profil gestoppte Apps gleich mit. **Alle zeigen** blendet wieder alles ein. Das gerade passende Profil ist farbig hervorgehoben.
 
 <img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Einstellungen der Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
 
@@ -124,7 +126,7 @@ Unter **☰ Mehr → Einstellungen der Zentrale** stehen das **Farb-Thema** (Wal
 
 Jede Lehrkraft meldet sich mit eigenem **Benutzernamen und Passwort** an. Das ist vor allem für den Pi in der Schule gedacht, den mehrere Kolleginnen und Kollegen von ihren eigenen Geräten aus nutzen (dafür in den Einstellungen der Zentrale „Verwaltung auch an anderen Geräten im Schulnetz“ einschalten).
 
-- **Rollen:** Ein **Admin** darf alles. Eine **Lehrkraft** öffnet Apps und ihre Admin-Bereiche, startet gestoppte Apps, wendet Unterrichtsprofile an und blendet alle Apps ein. Apps hinzufügen, entfernen, einstellen, stoppen und aktualisieren, Profile bearbeiten, Sicherung, Protokolle, Einstellungen der Zentrale, Updates und Pi neu starten oder ausschalten bleiben beim Admin. Die Zentrale prüft das bei jeder Anfrage, nicht nur in der Oberfläche.
+- **Rollen:** Ein **Admin** darf alles. Eine **Lehrkraft** öffnet Apps und ihre Admin-Bereiche, startet gestoppte Apps, legt eigene Klassen und Unterrichtsprofile an und pflegt sie. Apps hinzufügen, entfernen, einstellen, stoppen und aktualisieren, Sicherung, Protokolle, Einstellungen der Zentrale, Updates und Pi neu starten oder ausschalten bleiben beim Admin. Die Zentrale prüft das bei jeder Anfrage, nicht nur in der Oberfläche.
 - **Konten anlegen** (nur Admin): **☰ Mehr → Konten der Lehrkräfte**. Name eintragen, der Benutzername wird vorgeschlagen (z. B. „Frau Müller“ → `mueller`). Die Zentrale würfelt ein **Startpasswort** wie `k7mp-x3rt-9wqa` und zeigt es genau einmal. Beim ersten Anmelden muss die Lehrkraft ein eigenes Passwort wählen (mindestens 8 Zeichen). Dort lassen sich Konten auch **sperren**, **löschen**, zum Admin machen und ihr **Passwort zurücksetzen** (neues Startpasswort). Das letzte Admin-Konto lässt sich weder löschen noch sperren.
 - **Mein Konto:** eigenen Namen und eigenes Passwort ändern. Nach einem neuen Passwort sind andere Geräte abgemeldet.
 - **Lehrer-Passwörter der Apps:** Solange die Apps selbst noch keine Konten kennen, sieht man mit ihrem Passwort alle Daten der App. Lehrkräfte sehen es deshalb nicht. Im Dialog **🔑 Lehrer-Passwort** kann ein Admin es je App für Lehrkräfte freigeben.
@@ -132,6 +134,20 @@ Jede Lehrkraft meldet sich mit eigenem **Benutzernamen und Passwort** an. Das is
 - **Passwort des Admins vergessen:** `python3 starten.py --passwort` im Ordner der Zentrale setzt ein neues.
 
 Die Konten stehen in `zentrale-einstellungen.json`, Passwörter nur als Hash (PBKDF2). Die Sicherung enthält die Konten, Wiederherstellen bringt sie zurück (siehe unten).
+
+## Klassen
+
+Jede Lehrkraft legt ihre Klassen selbst an (**＋ Klasse anlegen** über den Apps). Jede Klasse bekommt einen fünfstelligen **Klassencode** wie `K7B4X` (ohne leicht verwechselbare Zeichen wie 0/O oder 1/I). Die Kinder tippen ihn auf der Startseite ein oder scannen den QR-Code der Klasse (**▦ QR-Code** an der Klassenkarte).
+
+- **Apps je Klasse:** Häkchen an der Klassenkarte. Eine neue Klasse sieht zuerst alle freigegebenen Apps. Unterrichtsprofile lassen sich auf eine Klasse anwenden; **⋯ Mehr → Als Profil speichern** übernimmt die Auswahl der Klasse. Jede Lehrkraft hat ihre eigenen Profile.
+- **Freigabe durch den Admin:** Sobald es Klassen gibt, heißt der Schalter an der App-Karte **Für Klassen freigegeben**. Nur freigegebene Apps lassen sich bei Klassen ankreuzen. Ausblenden beim Admin blendet die App bei allen Klassen aus.
+- **Lehrkräfte einer Klasse:** Jede Klasse hat genau eine **Hauptlehrkraft**. Sie (oder ein Admin) gibt unter **⋯ Mehr → Lehrkräfte …** weiteren Lehrkräften Zugriff, z. B. beim Teamteaching, und kann die Hauptlehrkraft wechseln. Lehrkräfte mit Zugriff wählen Apps und Profile und würfeln einen neuen Code. Umbenennen, Lehrkräfte ändern und Löschen bleiben bei der Hauptlehrkraft. Ein Admin sieht alle Klassen.
+- **Neuer Code:** **⋯ Mehr → Neuen Code würfeln**, z. B. wenn der alte die Runde gemacht hat. Der alte Code gilt sofort nicht mehr.
+- **Falsch getippt:** Nach 20 falschen Codes in einer Minute wartet das Gerät kurz, damit niemand Codes durchprobiert.
+- **Konto gelöscht:** Die Klassen der Lehrkraft gehen an den Admin, der das Konto löscht; ihre Profile entfallen.
+- **Ohne Klassen** bleibt alles wie vorher: Die Startseite zeigt alle sichtbaren Apps ohne Code.
+
+Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten. Die Apps selbst kennen die Klassen noch nicht; das kommt in späteren Schritten.
 
 ## Sicherung und Wiederherstellung
 
