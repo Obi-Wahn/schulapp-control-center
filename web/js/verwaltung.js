@@ -1708,6 +1708,11 @@
     const angeboten = stand.apps.filter((a) => a.sichtbar);
     const wer = [`Hauptlehrkraft: ${k.haupt.name}`];
     if (k.zugriff.length) wer.push(`Mit Zugriff: ${k.zugriff.map((p) => p.name).join(', ')}`);
+    const kinder = k.kinder || [];
+    if (kinder.length) {
+      const an = kinder.filter((x) => x.angemeldet).length;
+      wer.push(`${kinder.length} ${kinder.length === 1 ? 'Kind' : 'Kinder'}${an ? `, ${an} angemeldet` : ''}`);
+    }
 
     const menue = [];
     const eintrag = (text, aktion, klasse) => el('button', {
@@ -1723,12 +1728,13 @@
         klassenAktion(k, 'code', {}, (a) => `Neuer Code: ${a.code}`);
       }
     }));
+    menue.push(eintrag('🧒 Kinder und Anmeldekarten …', () => oeffneKinder(k)));
     menue.push(eintrag('＋ Auswahl als Profil speichern', () => oeffneProfil(null, k.apps)));
     if (k.darf_verwalten) {
       menue.push(eintrag('👥 Lehrkräfte …', () => oeffneKlassenLehrkraefte(k)));
       menue.push(el('hr'));
       menue.push(eintrag('Klasse löschen', () => {
-        if (confirm(`Die Klasse „${k.name}“ löschen? Der Code ${k.code} gilt dann nicht mehr. Die Apps und ihre Daten bleiben, wie sie sind.`)) {
+        if (confirm(`Die Klasse „${k.name}“ löschen? Der Code ${k.code} gilt dann nicht mehr, die Liste der Kinder wird mitgelöscht. Die Apps und ihre Daten bleiben, wie sie sind.`)) {
           klassenAktion(k, 'entfernen', {}, 'Klasse gelöscht.');
         }
       }, 'gefahr'));
@@ -1772,6 +1778,7 @@
       ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
     liste.replaceChildren(...klassen.map(klasseKarte));
     if (fokus) liste.querySelector(`article[aria-label="${CSS.escape(fokus)}"] button`)?.focus();
+    if ($('kinder-dialog').open) kinderZeichnen();
     $('klassen-hinweis').textContent = klassen.length
       ? 'Die Schülerinnen und Schüler tippen auf der Startseite den Klassencode ein und sehen dann die Apps ihrer Klasse.'
       : stand.gibt_klassen
@@ -1799,6 +1806,113 @@
     $('klasse-qr-code').textContent = k.code;
     $('klasse-qr-dialog').showModal();
   }
+
+  // ---------- Kinder einer Klasse und Anmeldekarten ----------
+
+  let kinderKlasseId = null;
+  const kinderKlasse = () => (stand.klassen || []).find((k) => k.id === kinderKlasseId);
+
+  function oeffneKinder(k) {
+    kinderKlasseId = k.id;
+    $('kinder-namen').value = '';
+    $('kinder-meldung').classList.add('versteckt');
+    kinderZeichnen();
+    $('kinder-dialog').showModal();
+  }
+
+  function kinderZeichnen() {
+    const k = kinderKlasse();
+    if (!k) { $('kinder-dialog').close(); return; }
+    const kinder = k.kinder || [];
+    $('kinder-titel').textContent = `Kinder: ${k.name}`;
+    $('kinder-leer').classList.toggle('versteckt', kinder.length > 0);
+    $('kinder-abmelden').classList.toggle('versteckt', !kinder.some((x) => x.angemeldet));
+    $('kinder-alle-codes').classList.toggle('versteckt', !kinder.length);
+    $('kinder-liste').replaceChildren(...kinder.map((kind) => el('div', { klasse: 'kind-zeile' },
+      el('strong', { text: kind.name }),
+      el('span', { klasse: 'leise', text: kind.angemeldet ? '' : kind.zuletzt ? `zuletzt ${zeitpunkt(kind.zuletzt)}` : 'noch nie angemeldet' },
+        kind.angemeldet ? el('span', { klasse: 'punkt-an', text: '● angemeldet' }) : null),
+      el('div', { klasse: 'knoepfe' },
+        el('button', { type: 'button', klasse: 'klein', text: 'Neue Karte', title: 'Neuen Code würfeln, die alte Karte gilt dann nicht mehr',
+          onclick: () => kinderKarten(`/api/klassen/${k.id}/kinder/${kind.id}/code`, k) }),
+        el('button', { type: 'button', klasse: 'klein', text: 'Umbenennen', onclick: async () => {
+          const name = prompt('Neuer Name:', kind.name);
+          if (!name || name.trim() === kind.name) return;
+          try { await api(`/api/klassen/${k.id}/kinder/${kind.id}/umbenennen`, { name }); } catch (e) { toast(e.message); }
+          letzterText = ''; laden();
+        } }),
+        el('button', { type: 'button', klasse: 'klein gefahr', text: 'Entfernen', onclick: async () => {
+          if (!confirm(`${kind.name} aus der Klasse entfernen? Die Anmeldekarte gilt dann nicht mehr.`)) return;
+          try { await api(`/api/klassen/${k.id}/kinder/${kind.id}/entfernen`, {}); } catch (e) { toast(e.message); }
+          letzterText = ''; laden();
+        } })))));
+  }
+
+  async function kinderKarten(pfad, k, daten) {
+    try {
+      const antwort = await api(pfad, daten || {});
+      letzterText = ''; laden();
+      zeigeKarten(k, antwort.karten);
+      return true;
+    } catch (e) {
+      $('kinder-meldung').textContent = e.message;
+      $('kinder-meldung').classList.remove('versteckt');
+      return false;
+    }
+  }
+
+  $('kinder-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('kinder-meldung').classList.add('versteckt');
+    const k = kinderKlasse();
+    if (k && await kinderKarten(`/api/klassen/${k.id}/kinder`, k, { namen: $('kinder-namen').value })) $('kinder-namen').value = '';
+  });
+  $('kinder-alle-codes').addEventListener('click', () => {
+    const k = kinderKlasse();
+    if (k && confirm(`Neue Codes und Karten für alle Kinder von „${k.name}“? Die alten Karten gelten dann nicht mehr.`)) {
+      kinderKarten(`/api/klassen/${k.id}/kinder-codes`, k);
+    }
+  });
+  $('kinder-abmelden').addEventListener('click', async () => {
+    const k = kinderKlasse();
+    if (!k) return;
+    try {
+      const antwort = await api(`/api/klassen/${k.id}/kinder-abmelden`, {});
+      toast(`${antwort.abgemeldet} abgemeldet.`);
+    } catch (e) { toast(e.message); }
+    letzterText = ''; laden();
+  });
+
+  function anmeldekarte(k, karte) {
+    const basis = (stand.zentrale.adresse || location.origin + '/');
+    const ziel = `${basis}?karte=${encodeURIComponent(karte.karte)}`;
+    const qr = el('div', { klasse: 'qr' });
+    qr.innerHTML = NWQR.svg(ziel, 220);
+    return el('div', { klasse: 'anmeldekarte' }, qr,
+      el('div', {},
+        el('p', { klasse: 'kname', text: karte.name }),
+        el('p', { klasse: 'zeile', text: `Klasse ${k.name}` }),
+        el('p', { klasse: 'zeile', text: 'Dein Code:' }),
+        el('div', { klasse: 'pin', text: karte.pin }),
+        el('p', { klasse: 'wo', text: `Karte scannen, oder ${basis.replace(/\/$/, '')} öffnen, Klassencode ${k.code} eintippen und Namen antippen.` })));
+  }
+
+  function zeigeKarten(k, karten) {
+    if (!karten || !karten.length) return;
+    $('karten-titel').textContent = `Anmeldekarten: ${k.name} (${karten.length})`;
+    $('karten-vorschau').replaceChildren(...karten.map((karte) => anmeldekarte(k, karte)));
+    $('karten-dialog').showModal();
+  }
+  $('karten-drucken').addEventListener('click', () => {
+    $('karten-druck').replaceChildren(...[...$('karten-vorschau').children].map((c) => c.cloneNode(true)));
+    document.body.classList.add('karten-drucken');
+    window.print();
+  });
+  window.addEventListener('afterprint', () => {
+    document.body.classList.remove('karten-drucken');
+    $('karten-druck').replaceChildren();
+  });
+  $('karten-dialog').addEventListener('close', () => $('karten-vorschau').replaceChildren());
 
   let lehrkraefteKlasse = null;
   function oeffneKlassenLehrkraefte(k) {

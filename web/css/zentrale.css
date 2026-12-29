@@ -212,6 +212,12 @@ label.schalter input { width: auto; }
   max-width: 1100px; margin: 0 auto; padding: 8px 20px 0;
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 1.1rem;
 }
+.kind-anmeldung { max-width: 1100px; margin: 24px auto; padding: 0 20px; }
+.kind-anmeldung h2 { font-size: 1.5rem; margin: 0; }
+.kind-namen { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.kind-name { font-size: 1.2rem; padding: 18px 10px; border-radius: 14px; background: var(--flaeche); box-shadow: var(--schatten); }
+#kind-formular .code-zeile input { letter-spacing: .5em; }
+#kind-zurueck { margin-top: 14px; }
 .leer {
   max-width: 640px; margin: 60px auto; padding: 0 20px; text-align: center; color: var(--text-leise);
 }
@@ -462,6 +468,7 @@ body.lehrkraft .nur-admin { display: none !important; }
 .konto-neu-felder label { margin-top: 0; }
 @media (max-width: 640px) { .konto-neu-felder { grid-template-columns: 1fr; } }
 #konto-neu-formular { padding: 0; }
+#kinder-formular { padding: 0; }
 
 /* ---------- Klassen ---------- */
 
@@ -479,3 +486,30 @@ body.lehrkraft .nur-admin { display: none !important; }
 .klasse-apps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: .6em; }
 .klasse-apps label.schalter { margin: 0; font-size: .95rem; }
 .klasse-qr .qr-flaeche { margin: 12px 0 0; box-shadow: none; }
+
+/* ---------- Kinder einer Klasse und Anmeldekarten ---------- */
+
+.kinder-liste { display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow: auto; margin: 10px 0; }
+.kinder-liste:empty { display: none; }
+.kind-zeile { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border: 1px solid var(--linie); border-radius: 10px; }
+.kind-zeile strong { min-width: 8em; }
+.kind-zeile .knoepfe { margin-left: auto; display: flex; gap: 6px; }
+.kind-zeile .punkt-an { color: var(--gut, #2e7d4f); }
+#kinder-namen { width: 100%; min-height: 7em; font: inherit; }
+.karten-vorschau { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; max-height: 55vh; overflow: auto; margin: 10px 0; }
+.anmeldekarte { display: flex; gap: 12px; align-items: center; border: 1.5px dashed #888; border-radius: 10px; padding: 10px 12px;
+  background: #fff; color: #111; break-inside: avoid; page-break-inside: avoid; }
+.anmeldekarte .qr { width: 110px; height: 110px; flex: none; }
+.anmeldekarte .qr svg { width: 100%; height: 100%; }
+.anmeldekarte .kname { font-size: 1.35rem; font-weight: 700; margin: 0 0 2px; }
+.anmeldekarte .zeile { font-size: .85rem; margin: 2px 0; }
+.anmeldekarte .pin { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.5rem; font-weight: 700; letter-spacing: .25em; }
+.anmeldekarte .wo { font-size: .72rem; color: #555; margin-top: 4px; overflow-wrap: anywhere; }
+#karten-druck { display: none; }
+@media print {
+  body.karten-drucken > *:not(#karten-druck) { display: none !important; }
+  body.karten-drucken { background: #fff; }
+  body.karten-drucken #karten-druck { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  body.karten-drucken .anmeldekarte { height: 58mm; box-sizing: border-box; }
+  @page { size: A4; margin: 12mm; }
+}

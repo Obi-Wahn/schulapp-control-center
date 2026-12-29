@@ -147,6 +147,19 @@ Jede Lehrkraft legt ihre Klassen selbst an (**＋ Klasse anlegen** über den App
 - **Konto gelöscht:** Die Klassen der Lehrkraft gehen an den Admin, der das Konto löscht; ihre Profile entfallen.
 - **Ohne Klassen** bleibt alles wie vorher: Die Startseite zeigt alle sichtbaren Apps ohne Code.
 
+### Anmeldung der Kinder
+
+Unter **⋯ Mehr → Kinder und Anmeldekarten …** trägt eine Lehrkraft der Klasse die Kinder ein, einen Namen pro Zeile. Bitte nur Vornamen oder Spitznamen, bei gleichen Vornamen mit Anfangsbuchstaben („Mia S.“). Höchstens 60 Kinder je Klasse.
+
+- **Anmeldekarten:** Für jedes neue Kind würfelt die Zentrale einen vierstelligen **Code** und eine Karte mit persönlichem QR-Code. Die Karten erscheinen gleich danach zum **Drucken** (A4, acht Karten je Seite). Gespeichert wird nur ein Hash, die Codes stehen also **nur in diesem Moment** da. Karte verloren: **Neue Karte** würfelt einen neuen Code, die alte Karte gilt dann nicht mehr. **Neue Karten für alle …** macht das für die ganze Klasse.
+- **Auf der Startseite:** Hat eine Klasse Kinder, kommt nach dem Klassencode „Wer bist du?“. Das Kind tippt seinen Namen an und gibt seinen Code ein, oder es scannt seine Karte. Danach steht oben „Angemeldet als …“ mit **Abmelden**, und erst dann erscheinen die Apps. Die Anmeldung gilt höchstens 12 Stunden.
+- **Schutz:** Nach 5 falschen Codes für ein Kind muss es 5 Minuten warten, nach 20 falschen Versuchen an einem Gerät eine Minute.
+- **Übersicht:** Im Dialog steht, wer gerade angemeldet ist und wann zuletzt. **Alle abmelden** meldet die ganze Klasse ab, z. B. am Stundenende auf geteilten iPads. Nach einem Neustart der Zentrale melden sich alle neu an.
+- **Ohne Kinderliste** bleibt die Klasse wie oben: Code eintippen, Apps sehen.
+- **Daten:** gespeichert werden der Name, der Zeitpunkt der letzten Anmeldung und Code und Karte nur als Hash. Die Liste sehen nur die Lehrkräfte der Klasse und Admins. Klasse löschen löscht auch die Kinder.
+
+Die Apps nutzen diese Anmeldung noch nicht. Das kommt mit ihren eigenen Etappen, App für App.
+
 Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten. Die Apps selbst kennen die Klassen noch nicht; das kommt in späteren Schritten.
 
 ## Sicherung und Wiederherstellung

@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import subprocess
 import os
 import shutil
@@ -19,7 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, klassen as klassen_modul, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, kinder as kinder_modul, klassen as klassen_modul, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1404,6 +1405,31 @@ class KlassenTest(unittest.TestCase):
         self.assertEqual(konfig.Konfig(os.path.join(tmp, "z.json")).daten["klassen"][0]["code"], klasse["code"])
 
 
+class KinderTest(unittest.TestCase):
+    def test_bremse_je_kind(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        k = konfig.Konfig(os.path.join(tmp, "z.json"))
+        konten = konto.Konto(k)
+        kl = klassen_modul.Klassen(k, konten)
+        kinder = kinder_modul.Kinder(k, kl)
+        lehrkraft = konten.konto(konten.einrichten("A", "admin", "geheim12"))
+        klasse = kl.anlegen(lehrkraft, "5a")
+        mia = kinder.hinzufuegen(lehrkraft, klasse["id"], ["Mia"])[0]
+        falsch = "0000" if mia["pin"] != "0000" else "1111"
+        # Verschiedene Geräte: Nach fünf falschen Codes ist Mia kurz gesperrt, auch mit richtigem
+        for i in range(kinder_modul.KIND_VERSUCHE):
+            with self.assertRaises(ValueError):
+                kinder.anmelden(klasse["code"], mia["id"], falsch, f"10.0.0.{i}")
+        with self.assertRaises(PermissionError):
+            kinder.anmelden(klasse["code"], mia["id"], mia["pin"], "10.0.1.1")
+        with self.assertRaises(ValueError):
+            kinder.hinzufuegen(lehrkraft, klasse["id"], ["x" * 31])
+        # Zu viele Kinder
+        with self.assertRaisesRegex(ValueError, "höchstens"):
+            kinder.hinzufuegen(lehrkraft, klasse["id"], [f"Kind {i}" for i in range(kinder_modul.MAX_KINDER)])
+
+
 class ServerTest(unittest.TestCase):
     """Startet die Zentrale wirklich, mit einer kleinen eigenen Server-App."""
 
@@ -1571,6 +1597,87 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(z.klassen.klasse(klasse["id"])["haupt"], admin)
         self.assertEqual(z.klassen.klasse(klasse["id"])["zugriff"], [becker])
         self.assertEqual(z.konfig.profile, [])
+
+    def test_kinder_anmeldung(self):
+        z = self.zentrale
+        z.konto.einrichten("Admin", "admin", "geheim12")
+        mueller, _ = z.konto.anlegen("Frau Müller", "mueller")
+        z.konto.eigenes_passwort(mueller, "mueller-pw1")
+        ordner = os.path.join(self.tmp, "seite")
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "index.html"), "w") as d:
+            d.write("Hallo")
+        app_id = z.eigene_app_speichern({"art": "ordner", "name": "Eins", "ordner": ordner, "startdatei": "index.html"})
+        lehrkraft = self.konto_oeffner()
+        self.oeffner = lehrkraft
+        self.anfrage("/api/anmelden", {"benutzername": "mueller", "passwort": "mueller-pw1"})
+        klasse = json.loads(self.anfrage("/api/klassen", {"name": "5a"})[1])
+        # Kinder eintragen: Karten mit Code kommen genau einmal zurück
+        status, inhalt = self.anfrage(f"/api/klassen/{klasse['id']}/kinder", {"namen": "Mia\n  Ben \n\n"})
+        self.assertEqual(status, 200, inhalt)
+        karten = json.loads(inhalt)["karten"]
+        self.assertEqual([k["name"] for k in karten], ["Mia", "Ben"])
+        self.assertTrue(all(re.fullmatch(r"\d{4}", k["pin"]) for k in karten))
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/kinder", {"namen": ["mia"]})[0], 400)
+        gespeichert = json.dumps(z.konfig.daten["klassen"])
+        self.assertNotIn(karten[0]["karte"], gespeichert)
+        self.assertNotIn(f'"{karten[0]["pin"]}"', gespeichert)
+        liste = json.loads(self.anfrage("/api/verwaltung")[1])["klassen"][0]["kinder"]
+        self.assertEqual([k["name"] for k in liste], ["Ben", "Mia"])
+        self.assertNotIn("code", liste[0])
+        mia, ben = karten
+
+        # Kind: Klassencode zeigt Namen statt Apps
+        self.oeffner = self.konto_oeffner()
+        start = json.loads(self.anfrage(f"/api/startseite?klasse={klasse['code']}")[1])
+        self.assertTrue(start["anmeldung"])
+        self.assertEqual([k["name"] for k in start["kinder"]], ["Ben", "Mia"])
+        self.assertEqual(start["apps"], [])
+        falsch = "0000" if mia["pin"] != "0000" else "1111"
+        status, inhalt = self.anfrage("/api/schueler/anmelden", {"klasse": klasse["code"], "kind": mia["id"], "code": falsch})
+        self.assertEqual(status, 400)
+        self.assertIn("Code", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.anfrage("/api/schueler/anmelden", {"klasse": klasse["code"], "kind": mia["id"], "code": mia["pin"]})[0], 200)
+        # Angemeldet: Apps der Klasse, auch ohne Code (das Gerät hat ihn vergessen)
+        for pfad in (f"/api/startseite?klasse={klasse['code']}", "/api/startseite"):
+            start = json.loads(self.anfrage(pfad)[1])
+            self.assertEqual(start["kind"], {"name": "Mia"})
+            self.assertEqual([a["id"] for a in start["apps"]], [app_id])
+        # Kinder-Sitzung gilt nie für die Verwaltung
+        self.assertEqual(self.anfrage("/api/verwaltung")[0], 401)
+        self.assertEqual(self.anfrage("/api/schueler/abmelden", {})[0], 200)
+        self.assertIn("kinder", json.loads(self.anfrage(f"/api/startseite?klasse={klasse['code']}")[1]))
+
+        # Anmeldekarte scannen
+        status, inhalt = self.anfrage("/api/schueler/karte", {"karte": ben["karte"]})
+        self.assertEqual(status, 200, inhalt)
+        self.assertEqual(json.loads(inhalt)["klasse"], klasse["code"])
+        self.assertEqual(json.loads(self.anfrage("/api/startseite")[1])["kind"], {"name": "Ben"})
+        self.assertEqual(self.anfrage("/api/schueler/karte", {"karte": "gibt-es-nicht"})[0], 400)
+        kind_geraet = self.oeffner
+
+        # Lehrkraft: Ben ist angemeldet; neue Karte meldet ihn ab, die alte gilt nicht mehr
+        self.oeffner = lehrkraft
+        liste = json.loads(self.anfrage("/api/verwaltung")[1])["klassen"][0]["kinder"]
+        self.assertEqual({k["name"]: k["angemeldet"] for k in liste}, {"Ben": True, "Mia": False})
+        neu = json.loads(self.anfrage(f"/api/klassen/{klasse['id']}/kinder/{ben['id']}/code", {})[1])["karten"][0]
+        self.assertNotEqual(neu["karte"], ben["karte"])
+        self.oeffner = kind_geraet
+        self.assertNotIn("kind", json.loads(self.anfrage("/api/startseite")[1]))
+        self.assertEqual(self.anfrage("/api/schueler/karte", {"karte": ben["karte"]})[0], 400)
+        self.assertEqual(self.anfrage("/api/schueler/karte", {"karte": neu["karte"]})[0], 200)
+        # Alle abmelden, Kind entfernen
+        self.oeffner = lehrkraft
+        self.assertEqual(json.loads(self.anfrage(f"/api/klassen/{klasse['id']}/kinder-abmelden", {})[1])["abgemeldet"], 1)
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/kinder/{mia['id']}/entfernen", {})[0], 200)
+        self.assertEqual(len(json.loads(self.anfrage(f"/api/klassen/{klasse['id']}/kinder-codes", {})[1])["karten"]), 1)
+        # Andere Lehrkräfte ohne Zugriff kommen nicht an die Kinder
+        becker, _ = z.konto.anlegen("Herr Becker", "becker")
+        z.konto.eigenes_passwort(becker, "becker-pw1")
+        self.oeffner = self.konto_oeffner()
+        self.anfrage("/api/anmelden", {"benutzername": "becker", "passwort": "becker-pw1"})
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/kinder", {"namen": ["Tom"]})[0], 403)
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/kinder-codes", {})[0], 403)
 
     def test_ablauf(self):
         # Ohne Anmeldung keine Verwaltung
