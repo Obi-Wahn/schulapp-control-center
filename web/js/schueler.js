@@ -8,6 +8,11 @@
   const lokal = /^(localhost|127\.|\[?::1\]?$|0\.0\.0\.0)/i.test(location.hostname);
   const ausBrowser = lokal ? null : location.origin + '/';
   let adresse = ausBrowser;
+  // Klassencode: aus dem QR-Code (?klasse=…) oder vom letzten Mal auf diesem Gerät
+  const SPEICHER = 'zentrale-klasse';
+  const merken = (code) => { try { if (code) localStorage.setItem(SPEICHER, code); else localStorage.removeItem(SPEICHER); } catch (e) { /* privat */ } };
+  let code = new URLSearchParams(location.search).get('klasse') || (() => { try { return localStorage.getItem(SPEICHER) || ''; } catch (e) { return ''; } })();
+  let klasse = null;
 
   // Ein Symbol aus zwei Emojis (z. B. ⌨️🖱️) wird übereinandergelegt:
   // das erste groß, das zweite kleiner unten rechts darauf.
@@ -40,9 +45,11 @@
 
   async function laden() {
     try {
-      const antwort = await fetch('/api/startseite', { cache: 'no-store' });
+      const antwort = await fetch('/api/startseite' + (code ? `?klasse=${encodeURIComponent(code)}` : ''), { cache: 'no-store' });
+      if (antwort.status === 429) { codeFehler((await antwort.json()).fehler); return; }
       if (!antwort.ok) return;
       const daten = await antwort.json();
+      if (daten.code_falsch) { codeFehler('Diesen Klassencode gibt es nicht. Bitte noch einmal genau abschreiben.'); return; }
       const text = JSON.stringify(daten);
       if (text === letzter) return;
       letzter = text;
@@ -52,22 +59,51 @@
       $('name').textContent = daten.name;
       document.title = daten.name;
       $('untertitel').textContent = daten.untertitel || '';
+      klasse = daten.klasse;
+      if (klasse) { code = klasse.code; merken(code); }
+      const fragen = daten.klassen && !klasse;
+      $('code-formular').classList.toggle('versteckt', !fragen);
+      $('klasse-zeile').classList.toggle('versteckt', !klasse);
+      $('klasse-name').textContent = klasse ? klasse.name : '';
+      if (fragen && document.activeElement !== $('code')) $('code').focus();
       const liste = $('kacheln');
       liste.replaceChildren(...daten.apps.map(kachel));
-      $('leer').classList.toggle('versteckt', daten.apps.length > 0);
+      $('leer').classList.toggle('versteckt', fragen || daten.apps.length > 0);
     } catch (e) { /* Server kurz weg: beim nächsten Mal wieder */ }
   }
+
+  function codeFehler(text) {
+    code = ''; merken(''); letzter = '';
+    $('code-meldung').textContent = text;
+    $('code-meldung').classList.remove('versteckt');
+    laden();
+  }
+  $('code-formular').addEventListener('submit', (e) => {
+    e.preventDefault();
+    code = $('code').value.trim();
+    $('code-meldung').classList.add('versteckt');
+    letzter = '';
+    laden();
+  });
+  $('klasse-wechseln').addEventListener('click', () => {
+    code = ''; merken(''); letzter = '';
+    $('code').value = '';
+    history.replaceState(null, '', location.pathname);
+    laden();
+  });
 
   // QR-Fläche: klappt unter der Überschrift auf und schiebt die Kacheln nach unten.
   let qrFuer = '';
   function qrZeichnen() {
-    if (qrFuer === adresse) return;
-    qrFuer = adresse;
+    // Mit Klasse führt der QR-Code direkt in die Klasse
+    const ziel = adresse && klasse ? `${adresse}?klasse=${klasse.code}` : adresse;
+    if (qrFuer === ziel) return;
+    qrFuer = ziel;
     $('qr-bild').classList.toggle('versteckt', !adresse);
     $('qr-hinweis').classList.toggle('versteckt', !adresse);
     $('qr-fehlt').classList.toggle('versteckt', !!adresse);
-    $('qr-bild').innerHTML = adresse ? NWQR.svg(adresse, 360) : '';
-    $('qr-adresse').textContent = adresse ? adresse.replace(/\/$/, '') : 'Adresse nicht erkannt';
+    $('qr-bild').innerHTML = ziel ? NWQR.svg(ziel, 360) : '';
+    $('qr-adresse').textContent = adresse ? adresse.replace(/\/$/, '') + (klasse ? `  ·  Code ${klasse.code}` : '') : 'Adresse nicht erkannt';
   }
   function qrZeigen(offen) {
     if (offen) qrZeichnen();

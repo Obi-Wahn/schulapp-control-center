@@ -70,6 +70,14 @@
       <button id="selbst-knopf" type="button" class="haupt">Zentrale aktualisieren</button>
     </span>
   </div>
+  <section id="klassen-leiste" class="profile-leiste klassen-leiste" aria-labelledby="klassen-titel">
+    <div class="profile-kopf">
+      <h2 id="klassen-titel">Klassen</h2>
+      <span class="leise" id="klassen-hinweis">Die Schülerinnen und Schüler tippen auf der Startseite den Klassencode ein und sehen dann die Apps ihrer Klasse.</span>
+      <button type="button" class="klein haupt" id="klasse-neu-knopf">＋ Klasse anlegen</button>
+    </div>
+    <div id="klassen-liste" class="klassen-liste"></div>
+  </section>
   <section id="profile-leiste" class="profile-leiste" aria-labelledby="profile-titel">
     <div class="profile-kopf">
       <h2 id="profile-titel">Unterrichtsprofile</h2>
@@ -350,6 +358,41 @@
   </form>
 </dialog>
 
+<!-- QR-Code einer Klasse -->
+<dialog id="klasse-qr-dialog" class="breit">
+  <div class="inhalt klasse-qr">
+    <h2 id="klasse-qr-titel">Klasse</h2>
+    <div class="qr-flaeche">
+      <div id="klasse-qr-bild" class="qr-bild"></div>
+      <div class="qr-text">
+        <div class="adresse" id="klasse-qr-adresse"></div>
+        <p class="leise">Klassencode</p>
+        <div class="klassencode gross" id="klasse-qr-code"></div>
+        <p class="leise">Scannen führt direkt in die Klasse. Oder die Adresse öffnen und den Code eintippen.</p>
+      </div>
+    </div>
+    <div class="dialog-knoepfe"><button type="button" class="haupt" data-schliessen>Schließen</button></div>
+  </div>
+</dialog>
+
+<!-- Lehrkräfte einer Klasse -->
+<dialog id="klasse-lehrkraefte-dialog">
+  <form id="klasse-lehrkraefte-formular">
+    <h2 id="klasse-lehrkraefte-titel">Lehrkräfte der Klasse</h2>
+    <label for="kl-haupt">Hauptlehrkraft</label>
+    <select id="kl-haupt" name="haupt"></select>
+    <p class="hilfe">Die Hauptlehrkraft (und ein Admin) vergibt Zugriffe und kann die Klasse löschen.</p>
+    <label>Weitere Lehrkräfte mit Zugriff</label>
+    <div id="kl-zugriff" class="auswahl-liste"></div>
+    <p class="hilfe">Sie pflegen die Klasse mit: Apps auswählen, Profile anwenden, Code neu würfeln.</p>
+    <div id="klasse-lehrkraefte-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="submit" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- Konten der Lehrkräfte (nur Admin) -->
 <dialog id="konten-dialog" class="breit">
   <div class="inhalt">
@@ -399,6 +442,7 @@
   </form>
 </dialog>
 
+<script src="/js/qr.js"></script>
 <script src="/js/verwaltung.js"></script>
 </body>
 </html>

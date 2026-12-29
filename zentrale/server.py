@@ -19,6 +19,7 @@ from http import cookies
 
 from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, zip_apps)
+from .klassen import Klassen
 from .konto import ADMIN, Konto, oeffentlich
 from .prozesse import VERDECKT, Prozesse
 
@@ -65,6 +66,7 @@ class Zentrale:
         self.web = os.path.join(basis, "web")
         self.konfig = konfig_modul.Konfig(konfig_pfad or os.path.join(basis, "zentrale-einstellungen.json"))
         self.konto = Konto(self.konfig)
+        self.klassen = Klassen(self.konfig, self.konto)
         self.prozesse = Prozesse(os.path.join(basis, "logs"))
         self.apps_ordner = os.path.join(basis, "apps")
         self.sicherungen_ordner = os.path.join(basis, "sicherungen")
@@ -152,10 +154,29 @@ class Zentrale:
 
     # ---------- Schüler ----------
 
-    def startseite(self, host):
+    def startseite(self, host, code=None, adresse=None):
+        """Die Kacheln für die Schüler. Gibt es Klassen, nur mit Klassencode und nur die Apps der Klasse."""
+        z = self.konfig.zentrale
+        antwort = {"name": z["name"], "untertitel": z.get("untertitel", ""), "apps": [],
+                   "adresse": self.eigene_adresse(), "gestartet": self.gestartet, "thema": z.get("thema", "wald"),
+                   "modus": z.get("modus", "auto"), "klassen": bool(self.klassen.liste), "klasse": None}
+        erlaubt = None
+        if self.klassen.liste:
+            if not code:
+                return antwort
+            klasse = self.klassen.nach_code(code, adresse)  # PermissionError bei zu vielen falschen Codes
+            if not klasse:
+                antwort["code_falsch"] = True
+                return antwort
+            antwort["klasse"] = {"name": klasse["name"], "code": klasse["code"]}
+            erlaubt = set(klasse.get("apps", []))
+        antwort["apps"] = self._kacheln(host, erlaubt)
+        return antwort
+
+    def _kacheln(self, host, erlaubt=None):
         apps = []
         for app in self.konfig.alle_apps():
-            if not self.sichtbar(app):
+            if not self.sichtbar(app) or (erlaubt is not None and app["id"] not in erlaubt):
                 continue
             zustand = self.zustand(app, self.ordner(app))["zustand"]
             if zustand in ("fehlt", "gestoppt", "beendet"):
@@ -163,10 +184,7 @@ class Zentrale:
             apps.append({"id": app["id"], "name": app["name"], "symbol": app["symbol"],
                          "beschreibung": app["beschreibung"], "url": self.adresse(app, host),
                          "bereit": zustand != "startet", "extern": app["art"] == "link"})
-        z = self.konfig.zentrale
-        return {"name": z["name"], "untertitel": z.get("untertitel", ""), "apps": apps,
-                "adresse": self.eigene_adresse(), "gestartet": self.gestartet, "thema": z.get("thema", "wald"),
-                "modus": z.get("modus", "auto")}
+        return apps
 
     # ---------- Lehrkraft ----------
 
@@ -236,7 +254,10 @@ class Zentrale:
                          "erkannte_adressen": netz.adressen()},
             "apps": apps,
             "naechster_port": self.naechster_port(),
-            "profile": self.profile_uebersicht(),
+            "profile": self.profile_uebersicht(konto),
+            "klassen": self.klassen_uebersicht(konto) if konto else [],
+            "gibt_klassen": bool(self.klassen.liste),
+            "lehrkraefte": [{"id": k["id"], "name": k["name"]} for k in self.konto.uebersicht() if not k["gesperrt"]],
         }
 
     def naechster_port(self):
@@ -459,12 +480,28 @@ class Zentrale:
 
     # ---------- Unterrichtsprofile ----------
 
-    def profile_uebersicht(self):
+    @staticmethod
+    def profil_gehoert(profil, konto):
+        """Eigene Profile; Profile aus der Zeit vor den Konten gehören den Admins."""
+        if konto is None:
+            return True
+        besitzer = profil.get("besitzer")
+        return besitzer == konto["id"] or (not besitzer and konto["rolle"] == ADMIN)
+
+    def profil_fuer(self, profil_id, konto):
+        profil = self.konfig.profil(profil_id)
+        if not self.profil_gehoert(profil, konto):
+            raise PermissionError("Das ist das Profil einer anderen Lehrkraft.")
+        return profil
+
+    def profile_uebersicht(self, konto=None):
         """Die Profile, und welches gerade gilt (die sichtbaren Apps passen genau)."""
         alle = self.konfig.alle_apps()
         sichtbar = {a["id"] for a in alle if self.sichtbar(a)}
         liste = []
         for profil in self.konfig.profile:
+            if not self.profil_gehoert(profil, konto):
+                continue
             apps = [a for a in profil.get("apps", []) if any(x["id"] == a for x in alle)]
             liste.append({"id": profil["id"], "name": profil["name"], "apps": apps,
                           "starten": profil.get("starten", False), "aktiv": set(apps) == sichtbar})
@@ -477,10 +514,17 @@ class Zentrale:
                 self.konfig.daten["apps"].setdefault(app["id"], {})["sichtbar"] = app["id"] in sichtbare
             self.konfig.speichern()
 
-    def profil_anwenden(self, profil_id):
-        profil = self.konfig.profil(profil_id)
+    def profil_anwenden(self, profil_id, konto=None, klassen_id=None):
+        """Profil auf eine Klasse anwenden, oder ohne Klasse auf die ganze Startseite."""
+        profil = self.profil_fuer(profil_id, konto)
         apps = set(profil.get("apps", []))
-        self.sichtbarkeit_setzen(apps)
+        if klassen_id:
+            with self.konfig.sperre:
+                klasse = self.klassen.zum_pflegen(konto, klassen_id)
+                klasse["apps"] = [a["id"] for a in self.konfig.alle_apps() if a["id"] in apps]
+                self.konfig.speichern()
+        else:
+            self.sichtbarkeit_setzen(apps)
         gestartet, fehler = [], []
         if profil.get("starten"):
             for app in self.konfig.alle_apps():
@@ -498,8 +542,23 @@ class Zentrale:
                     fehler.append(f"{app['name']}: {fehler_}")
         return {"name": profil["name"], "gestartet": gestartet, "fehler": fehler}
 
-    def alle_zeigen(self):
-        self.sichtbarkeit_setzen({a["id"] for a in self.konfig.alle_apps()})
+    def alle_zeigen(self, konto=None, klassen_id=None):
+        if klassen_id:
+            self.klassen.apps_setzen(konto, klassen_id, [a["id"] for a in self.konfig.alle_apps() if self.sichtbar(a)])
+        else:
+            self.sichtbarkeit_setzen({a["id"] for a in self.konfig.alle_apps()})
+
+    def klassen_uebersicht(self, konto):
+        """Die Klassen des Kontos, je mit dem Profil, dessen Apps gerade genau passen."""
+        angeboten = {a["id"] for a in self.konfig.alle_apps() if self.sichtbar(a)}
+        profile = [p for p in self.konfig.profile if self.profil_gehoert(p, konto)]
+        liste = []
+        for klasse in self.klassen.fuer(konto):
+            apps = set(klasse.get("apps", [])) & angeboten
+            aktiv = "alle" if apps == angeboten else next(
+                (p["id"] for p in profile if set(p.get("apps", [])) & angeboten == apps), None)
+            liste.append(self.klassen.oeffentlich(klasse, konto, aktiv))
+        return liste
 
     def eigene_app_speichern(self, daten):
         neu = not daten.get("id")
@@ -1028,7 +1087,8 @@ AKTIONEN = {
 LEHRKRAFT_DARF = {
     "GET": (r"/api/verwaltung", r"/api/zustand", r"/api/ich", r"/api/apps/[a-z0-9-]+/passwort"),
     "POST": (r"/api/abmelden", r"/api/ich", r"/api/ich/passwort", r"/api/alle-zeigen",
-             r"/api/apps/[a-z0-9-]+/starten", r"/api/profile/[a-z0-9-]+/anwenden"),
+             r"/api/apps/[a-z0-9-]+/starten", r"/api/profile", r"/api/profile/[a-z0-9-]+/(anwenden|entfernen)",
+             r"/api/klassen", r"/api/klassen/[0-9a-f]+/[a-z-]+"),
 }
 # Solange ein Startpasswort gilt, nur das eigene Passwort ändern oder abmelden
 MUSS_AENDERN_DARF = {("GET", "/api/ich"), ("POST", "/api/ich/passwort"), ("POST", "/api/abmelden")}
@@ -1216,7 +1276,12 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         if pfad in ("/", "/index.html"):
             return self.datei(os.path.join(z.web, "index.html"))
         if pfad == "/api/startseite":
-            return self.senden(200, z.startseite(self.host))
+            abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:
+                return self.senden(200, z.startseite(self.host, (abfrage.get("klasse") or [""])[0],
+                                                     self.client_address[0]))
+            except PermissionError as fehler:
+                return self.fehler(429, str(fehler))
         if pfad in ("/verwaltung", "/verwaltung/"):
             if not self.verwaltung_erlaubt():
                 return self.datei(os.path.join(z.web, "nur-am-lehrer-pc.html"))
@@ -1348,6 +1413,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     return self.senden(200, {"startpasswort": z.konto.zuruecksetzen(konto_id)})
                 if aktion == "entfernen":
                     z.konto.entfernen(konto_id, ich["id"])
+                    z.klassen.konto_entfernt(konto_id, ich["id"])
                     return self.senden(200, {"ok": True})
                 felder = {k: daten[k] for k in ("name", "benutzername", "rolle", "gesperrt") if k in daten}
                 return self.senden(200, z.konto.bearbeiten(konto_id, ich["id"], **felder))
@@ -1381,16 +1447,43 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, {"ok": True, "pruefung": dict(z.pruefung)})
             if pfad == "/api/sicherung/wiederherstellen":
                 return self.senden(200, z.sicherung_wiederherstellen(daten.get("kennung"), daten.get("teile")))
+            klassen_id = str(daten.get("klasse") or "") or None
+            if pfad in ("/api/alle-zeigen",) or re.match(r"^/api/profile/[a-z0-9-]+/anwenden$", pfad):
+                # Ohne Klasse gilt es für die ganze Startseite: das darf eine Lehrkraft nur, solange es keine Klassen gibt
+                if not klassen_id and not self.ist_admin() and z.klassen.liste:
+                    return self.fehler(403, "Bitte eine Klasse wählen.")
             if pfad == "/api/profile":
-                return self.senden(200, {"id": z.konfig.profil_speichern(daten)})
+                if daten.get("id"):
+                    besitzer = z.profil_fuer(str(daten["id"]), ich).get("besitzer")
+                else:
+                    besitzer = ich["id"]
+                return self.senden(200, {"id": z.konfig.profil_speichern(daten, besitzer)})
             if pfad == "/api/alle-zeigen":
-                z.alle_zeigen()
+                z.alle_zeigen(ich, klassen_id)
                 return self.senden(200, {"ok": True})
             m = re.match(r"^/api/profile/([a-z0-9-]+)/(anwenden|entfernen)$", pfad)
             if m:
                 if m.group(2) == "anwenden":
-                    return self.senden(200, z.profil_anwenden(m.group(1)))
+                    return self.senden(200, z.profil_anwenden(m.group(1), ich, klassen_id))
+                z.profil_fuer(m.group(1), ich)
                 z.konfig.profil_entfernen(m.group(1))
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/klassen":
+                klasse = z.klassen.anlegen(ich, daten.get("name"))
+                return self.senden(200, {"id": klasse["id"], "code": klasse["code"]})
+            m = re.match(r"^/api/klassen/([0-9a-f]+)/(umbenennen|apps|code|lehrkraefte|entfernen)$", pfad)
+            if m:
+                klassen_id, aktion = m.groups()
+                if aktion == "umbenennen":
+                    z.klassen.umbenennen(ich, klassen_id, daten.get("name"))
+                elif aktion == "apps":
+                    z.klassen.apps_setzen(ich, klassen_id, daten.get("apps"))
+                elif aktion == "code":
+                    return self.senden(200, {"code": z.klassen.code_neu(ich, klassen_id)})
+                elif aktion == "lehrkraefte":
+                    z.klassen.lehrkraefte_setzen(ich, klassen_id, daten.get("zugriff"), daten.get("haupt"))
+                else:
+                    z.klassen.entfernen(ich, klassen_id)
                 return self.senden(200, {"ok": True})
             if pfad == "/api/github-pruefen":
                 return self.senden(200, z.github_pruefen(daten.get("repo")))

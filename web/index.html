@@ -25,6 +25,19 @@
   </div>
 </section>
 <main>
+  <form id="code-formular" class="code-formular versteckt" autocomplete="off">
+    <label for="code">Klassencode</label>
+    <p class="leise">Steht an der Tafel oder auf dem Zettel deiner Lehrkraft.</p>
+    <div class="code-zeile">
+      <input id="code" name="code" maxlength="12" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="z. B. K7B4X" required>
+      <button type="submit" class="haupt">Los</button>
+    </div>
+    <div id="code-meldung" class="meldung fehler versteckt" role="alert"></div>
+  </form>
+  <div id="klasse-zeile" class="klasse-zeile versteckt">
+    <span>Klasse <strong id="klasse-name"></strong></span>
+    <button type="button" class="klein" id="klasse-wechseln">Klasse wechseln</button>
+  </div>
   <div id="kacheln" class="kacheln" aria-live="polite"></div>
   <div id="leer" class="leer versteckt">
     <div class="gross">💤</div>

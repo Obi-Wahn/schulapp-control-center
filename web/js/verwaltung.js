@@ -210,7 +210,8 @@
 
     const sichtbar = el('label', { klasse: 'schalter', title: 'Kachel auf der Startseite der Klasse zeigen' },
       el('input', { type: 'checkbox', checked: app.sichtbar, onchange: (e) => umschalten(app, 'sichtbar', e.target.checked) }),
-      'Für Schüler sichtbar');
+      stand.gibt_klassen ? 'Für Klassen freigegeben' : 'Für Schüler sichtbar');
+    if (stand.gibt_klassen) sichtbar.title = 'Aus: Keine Klasse sieht diese App. An: Die Lehrkräfte wählen sie für ihre Klassen aus.';
     const seite = el('div', { klasse: 'seite' }, sichtbar);
     if (app.art === 'server' && app.installiert) {
       seite.append(el('label', { klasse: 'schalter', title: 'Beim Start der Zentrale automatisch mitstarten' },
@@ -249,7 +250,9 @@
     const zusatz = el('div', { klasse: 'zusatz' });
     if (!app.installiert) zusatz.append(el('div', { klasse: 'leise', text: 'Noch nicht eingerichtet. Das macht der Admin der Zentrale.' }));
     const seite = el('div', { klasse: 'seite' },
-      el('span', { klasse: 'leise', text: app.sichtbar ? 'Für Schüler sichtbar' : 'Für Schüler ausgeblendet' }));
+      el('span', { klasse: 'leise', text: stand.gibt_klassen
+        ? (app.sichtbar ? 'Für Klassen freigegeben' : 'Vom Admin ausgeblendet')
+        : (app.sichtbar ? 'Für Schüler sichtbar' : 'Für Schüler ausgeblendet') }));
     return el('article', { klasse: 'app' + (app.installiert ? '' : ' aus'), 'aria-label': app.name },
       symbolFuellen(el('div', { klasse: 'symbol', 'aria-hidden': 'true' }), app.symbol),
       el('div', {},
@@ -296,6 +299,7 @@
     if (system.systemupdate && !suGeladen) { suGeladen = true; systemupdateLaden(); }
     selbstZeichnen();
     updatesZeichnen();
+    klassenZeichnen();
     profileZeichnen();
     const liste = $('apps');
     const offen = document.activeElement && liste.contains(document.activeElement)
@@ -1343,6 +1347,8 @@
   // ---------- Unterrichtsprofile ----------
 
   function profileZeichnen() {
+    // Mit Klassen gelten Profile je Klasse (in der Karte der Klasse), nicht für die ganze Startseite
+    $('profile-leiste').classList.toggle('versteckt', !!stand.gibt_klassen);
     const profile = stand.profile || { liste: [] };
     const knoepfe = $('profile-knoepfe');
     const fokus = document.activeElement && knoepfe.contains(document.activeElement) ? document.activeElement.dataset.fokus : null;
@@ -1365,10 +1371,7 @@
         'data-fokus': `b-${p.id}`, onclick: () => oeffneProfil(p), text: '✏️' })));
     const neu = el('button', { type: 'button', klasse: 'profil neu', 'data-fokus': 'neu', onclick: () => oeffneProfil(null),
       text: '＋ Auswahl als Profil speichern', title: 'Die gerade sichtbaren Apps als neues Profil speichern' });
-    if (!istAdmin()) {
-      for (const paar of liste) paar.querySelector('.profil-bearbeiten').remove();
-      knoepfe.replaceChildren(alle, ...liste);
-    } else knoepfe.replaceChildren(alle, ...liste, neu);
+    knoepfe.replaceChildren(alle, ...liste, neu);
     if (fokus) knoepfe.querySelector(`[data-fokus="${CSS.escape(fokus)}"]`)?.focus();
   }
 
@@ -1384,14 +1387,16 @@
   }
 
   const profilFormular = $('profil-formular');
-  function oeffneProfil(profil) {
+  function oeffneProfil(profil, vorauswahl) {
     profilFormular.reset();
     profilFormular.elements.id.value = profil ? profil.id : '';
     profilFormular.elements.name.value = profil ? profil.name : '';
     profilFormular.elements.starten.checked = profil ? profil.starten : false;
     $('profil-titel').textContent = profil ? `Profil „${profil.name}“` : 'Neues Unterrichtsprofil';
-    const gewaehlt = new Set(profil ? profil.apps : stand.apps.filter((a) => a.sichtbar).map((a) => a.id));
-    $('profil-apps').replaceChildren(...stand.apps.map((a) => el('label', { klasse: 'schalter' },
+    const gewaehlt = new Set(profil ? profil.apps : vorauswahl || stand.apps.filter((a) => a.sichtbar).map((a) => a.id));
+    // Mit Klassen nur die Apps, die die Zentrale überhaupt anbietet
+    const waehlbar = stand.gibt_klassen ? stand.apps.filter((a) => a.sichtbar) : stand.apps;
+    $('profil-apps').replaceChildren(...waehlbar.map((a) => el('label', { klasse: 'schalter' },
       el('input', { type: 'checkbox', 'data-app': a.id, checked: gewaehlt.has(a.id) }),
       el('span', { klasse: 'text' }, el('span', { text: `${a.symbol} ${a.name}` }),
         a.installiert ? null : el('span', { klasse: 'klein', text: 'nicht installiert' })))));
@@ -1666,6 +1671,167 @@
   for (const knopf of document.querySelectorAll('[data-schliessen]')) {
     knopf.addEventListener('click', () => knopf.closest('dialog').close());
   }
+
+  // ---------- Klassen ----------
+
+  let offeneKlasse = null; // Menü „⋯“ einer Klasse, das offen bleibt
+  const klassenAdresse = (k) => {
+    const basis = stand.zentrale.adresse || location.origin + '/';
+    return `${basis}?klasse=${k.code}`;
+  };
+
+  async function klassenAktion(k, pfad, daten, meldung) {
+    try {
+      const antwort = await api(`/api/klassen/${k.id}/${pfad}`, daten || {});
+      if (meldung) toast(typeof meldung === 'function' ? meldung(antwort) : meldung);
+      letzterText = '';
+      laden();
+      return antwort;
+    } catch (e) { toast(e.message); return null; }
+  }
+
+  async function klassenProfil(k, profil) {
+    try {
+      const pfad = profil ? `/api/profile/${profil.id}/anwenden` : '/api/alle-zeigen';
+      const antwort = await api(pfad, { klasse: k.id });
+      let text = profil ? `${k.name}: Profil „${profil.name}“.` : `${k.name} sieht jetzt alle freigegebenen Apps.`;
+      if (antwort.gestartet && antwort.gestartet.length) text += ` Gestartet: ${antwort.gestartet.join(', ')}.`;
+      if (antwort.fehler && antwort.fehler.length) text += ` Nicht gestartet: ${antwort.fehler.join('; ')}`;
+      toast(text);
+    } catch (e) { toast(e.message); }
+    letzterText = '';
+    laden();
+  }
+
+  function klasseKarte(k) {
+    const profile = (stand.profile || { liste: [] }).liste;
+    const angeboten = stand.apps.filter((a) => a.sichtbar);
+    const wer = [`Hauptlehrkraft: ${k.haupt.name}`];
+    if (k.zugriff.length) wer.push(`Mit Zugriff: ${k.zugriff.map((p) => p.name).join(', ')}`);
+
+    const menue = [];
+    const eintrag = (text, aktion, klasse) => el('button', {
+      type: 'button', text, klasse: klasse || '',
+      onclick: (e) => { e.target.closest('details').open = false; offeneKlasse = null; aktion(); },
+    });
+    menue.push(eintrag('✏️ Umbenennen', () => {
+      const name = prompt('Neuer Name der Klasse:', k.name);
+      if (name && name.trim() !== k.name) klassenAktion(k, 'umbenennen', { name }, 'Umbenannt.');
+    }));
+    menue.push(eintrag('🎲 Neuer Klassencode', () => {
+      if (confirm(`Neuen Code für „${k.name}“ würfeln? Der alte Code ${k.code} gilt dann nicht mehr, auch nicht auf Geräten, die ihn sich gemerkt haben.`)) {
+        klassenAktion(k, 'code', {}, (a) => `Neuer Code: ${a.code}`);
+      }
+    }));
+    menue.push(eintrag('＋ Auswahl als Profil speichern', () => oeffneProfil(null, k.apps)));
+    if (k.darf_verwalten) {
+      menue.push(eintrag('👥 Lehrkräfte …', () => oeffneKlassenLehrkraefte(k)));
+      menue.push(el('hr'));
+      menue.push(eintrag('Klasse löschen', () => {
+        if (confirm(`Die Klasse „${k.name}“ löschen? Der Code ${k.code} gilt dann nicht mehr. Die Apps und ihre Daten bleiben, wie sie sind.`)) {
+          klassenAktion(k, 'entfernen', {}, 'Klasse gelöscht.');
+        }
+      }, 'gefahr'));
+    }
+
+    const profilKnoepfe = el('div', { klasse: 'profile-knoepfe' },
+      el('button', { type: 'button', klasse: 'profil' + (k.profil_aktiv === 'alle' ? ' aktiv' : ''), text: 'Alle zeigen',
+        title: 'Alle freigegebenen Apps für diese Klasse einblenden', onclick: () => klassenProfil(k, null) }),
+      ...profile.map((p) => el('span', { klasse: 'profil-paar' + (k.profil_aktiv === p.id ? ' aktiv' : '') },
+        el('button', { type: 'button', klasse: 'profil' + (k.profil_aktiv === p.id ? ' aktiv' : ''), text: p.name,
+          'aria-pressed': String(k.profil_aktiv === p.id), onclick: () => klassenProfil(k, p) }),
+        el('button', { type: 'button', klasse: 'profil-bearbeiten', title: 'Profil bearbeiten', 'aria-label': `Profil „${p.name}“ bearbeiten`,
+          text: '✏️', onclick: () => oeffneProfil(p) }))));
+
+    const apps = el('div', { klasse: 'klasse-apps', role: 'group', 'aria-label': `Apps für ${k.name}` },
+      ...angeboten.map((a) => el('label', { klasse: 'schalter' },
+        el('input', { type: 'checkbox', checked: k.apps.includes(a.id), onchange: (e) => {
+          const neu = e.target.checked ? [...k.apps, a.id] : k.apps.filter((x) => x !== a.id);
+          klassenAktion(k, 'apps', { apps: neu });
+        } }), `${a.symbol} ${a.name}`)));
+    if (!angeboten.length) apps.append(el('span', { klasse: 'leise', text: 'Der Admin hat noch keine App freigegeben.' }));
+
+    return el('article', { klasse: 'klasse-karte', 'aria-label': k.name },
+      el('div', { klasse: 'klasse-kopf' },
+        el('h3', { text: k.name }),
+        el('span', { klasse: 'klassencode', title: 'Klassencode für die Startseite', text: k.code }),
+        el('div', { klasse: 'knoepfe' },
+          el('button', { type: 'button', klasse: 'klein', text: '▦ QR-Code', onclick: () => oeffneKlassenQr(k) }),
+          el('details', { klasse: 'menue', open: offeneKlasse === k.id,
+            ontoggle: (e) => { if (e.target.open) offeneKlasse = k.id; else if (offeneKlasse === k.id) offeneKlasse = null; } },
+          el('summary', { klasse: 'knopf klein', 'aria-label': `Weitere Funktionen für ${k.name}`, text: '⋯ Mehr' }),
+          el('div', { klasse: 'menue-liste' }, ...menue)))),
+      el('div', { klasse: 'klasse-wer leise', text: wer.join(' · ') }),
+      profilKnoepfe, apps);
+  }
+
+  function klassenZeichnen() {
+    const klassen = stand.klassen || [];
+    const liste = $('klassen-liste');
+    const fokus = document.activeElement && liste.contains(document.activeElement)
+      ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
+    liste.replaceChildren(...klassen.map(klasseKarte));
+    if (fokus) liste.querySelector(`article[aria-label="${CSS.escape(fokus)}"] button`)?.focus();
+    $('klassen-hinweis').textContent = klassen.length
+      ? 'Die Schülerinnen und Schüler tippen auf der Startseite den Klassencode ein und sehen dann die Apps ihrer Klasse.'
+      : stand.gibt_klassen
+        ? 'Du hast noch keine eigene Klasse. Ohne Klassencode sehen Schülerinnen und Schüler keine Apps.'
+        : 'Noch keine Klassen: Die Startseite zeigt allen dieselben Apps. Mit der ersten Klasse fragt sie nach dem Klassencode.';
+  }
+
+  $('klasse-neu-knopf').addEventListener('click', async () => {
+    const name = prompt('Name der neuen Klasse, z. B. „7b Informatik“:');
+    if (!name || !name.trim()) return;
+    if (!stand.gibt_klassen && !confirm('Mit der ersten Klasse fragt die Startseite für Schüler nach einem Klassencode. Ohne Code sehen sie dann keine Apps mehr. Weiter?')) return;
+    try {
+      const antwort = await api('/api/klassen', { name });
+      toast(`Klasse „${name.trim()}“ angelegt. Klassencode: ${antwort.code}`);
+    } catch (e) { toast(e.message); }
+    letzterText = '';
+    laden();
+  });
+
+  function oeffneKlassenQr(k) {
+    const ziel = klassenAdresse(k);
+    $('klasse-qr-titel').textContent = k.name;
+    $('klasse-qr-bild').innerHTML = NWQR.svg(ziel, 360);
+    $('klasse-qr-adresse').textContent = (stand.zentrale.adresse || location.origin + '/').replace(/\/$/, '');
+    $('klasse-qr-code').textContent = k.code;
+    $('klasse-qr-dialog').showModal();
+  }
+
+  let lehrkraefteKlasse = null;
+  function oeffneKlassenLehrkraefte(k) {
+    lehrkraefteKlasse = k;
+    $('klasse-lehrkraefte-titel').textContent = `Lehrkräfte: ${k.name}`;
+    const personen = stand.lehrkraefte || [];
+    $('kl-haupt').replaceChildren(...personen.map((p) => el('option', { value: p.id, text: p.name, selected: p.id === k.haupt.id })));
+    const zugriff = new Set(k.zugriff.map((p) => p.id));
+    $('kl-zugriff').replaceChildren(...personen.map((p) => el('label', { klasse: 'schalter' },
+      el('input', { type: 'checkbox', 'data-konto': p.id, checked: zugriff.has(p.id) }), p.name)));
+    const hauptAusblenden = () => $('kl-zugriff').querySelectorAll('[data-konto]').forEach((h) => {
+      h.closest('label').classList.toggle('versteckt', h.dataset.konto === $('kl-haupt').value);
+    });
+    $('kl-haupt').onchange = hauptAusblenden;
+    hauptAusblenden();
+    $('klasse-lehrkraefte-meldung').classList.add('versteckt');
+    $('klasse-lehrkraefte-dialog').showModal();
+  }
+  $('klasse-lehrkraefte-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const haupt = $('kl-haupt').value;
+    const zugriff = [...$('kl-zugriff').querySelectorAll('[data-konto]:checked')].map((h) => h.dataset.konto).filter((id) => id !== haupt);
+    try {
+      await api(`/api/klassen/${lehrkraefteKlasse.id}/lehrkraefte`, { haupt, zugriff });
+      $('klasse-lehrkraefte-dialog').close();
+      toast('Gespeichert.');
+      letzterText = '';
+      laden();
+    } catch (fehler) {
+      $('klasse-lehrkraefte-meldung').textContent = fehler.message;
+      $('klasse-lehrkraefte-meldung').classList.remove('versteckt');
+    }
+  });
 
   // ---------- Konten der Lehrkräfte (nur Admin) ----------
 
