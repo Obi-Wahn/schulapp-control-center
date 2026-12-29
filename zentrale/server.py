@@ -19,6 +19,7 @@ from http import cookies
 
 from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, zip_apps)
+from .einmalschluessel import Einmalschluessel
 from .kinder import Kinder
 from .klassen import Klassen
 from .konto import ADMIN, Konto, oeffentlich
@@ -36,7 +37,7 @@ MAX_SICHERUNG = 8 * 1024 ** 3  # hochgeladene Sicherung (mit PDFs kann sie groß
 # Geschützt: eigene Einstellungen, Protokolle und die installierten Apps.
 SELBST = {
     "id": "zentrale", "name": "Schulapp-Zentrale", "repo": "Obi-Wahn/schulapp-control-center",
-    "update": "zweig", "geschuetzt": ["zentrale-einstellungen.json", "logs", "apps", "sicherungen"],
+    "update": "zweig", "geschuetzt": ["zentrale-einstellungen.json", "zentrale-geheimnis", "logs", "apps", "sicherungen"],
 }
 SELBST_AUFTRAG = "_zentrale"  # Schlüssel in auftraege; keine App-ID beginnt mit „_“
 
@@ -71,6 +72,9 @@ class Zentrale:
         self.klassen = Klassen(self.konfig, self.konto)
         self.kinder = Kinder(self.konfig, self.klassen)
         self.prozesse = Prozesse(os.path.join(basis, "logs"))
+        # Einmal-Schlüssel für Apps, die Lehrkräfte und Kinder angemeldet annehmen
+        self.schluessel = Einmalschluessel(os.path.dirname(os.path.abspath(self.konfig.pfad)))
+        self.prozesse.umgebung_fuer = self._app_umgebung
         self.apps_ordner = os.path.join(basis, "apps")
         self.sicherungen_ordner = os.path.join(basis, "sicherungen")
         self.hochgeladen = {}  # Kennung -> hochgeladene Sicherung, bis sie eingespielt ist
@@ -146,6 +150,69 @@ class Zentrale:
         port = einstellungen.port(app, self.ordner(app), self.konfig)
         return f"http://{host}:{port}{ziel if ziel.startswith('/') else '/' + ziel}"
 
+    # ---------- Einmal-Schlüssel ----------
+
+    def _app_umgebung(self, app):
+        """Beim Start: das Geheimnis für die Einmal-Schlüssel mitgeben."""
+        anmeldung = app.get("zentrale_anmeldung")
+        if not anmeldung:
+            return {}
+        self.schluessel.vergessen(app["id"])
+        return {anmeldung["umgebung"]: self.schluessel.geheimnis(app["id"])}
+
+    def mit_schluessel(self, app):
+        """Port der App, wenn sie läuft und Einmal-Schlüssel annimmt, sonst None."""
+        if not app.get("zentrale_anmeldung") or app["art"] != "server":
+            return None
+        ordner = self.ordner(app)
+        if not ordner or self.zustand(app, ordner)["zustand"] != "läuft":
+            return None
+        port = einstellungen.port(app, ordner, self.konfig)
+        return port if self.schluessel.faehig(app, port) else None
+
+    def lehrkraft_ziel(self, app_id, konto, host):
+        """Adresse der Lehrkraft-Ansicht mit Einmal-Schlüssel (oder die normale Adresse)."""
+        app = self.app(app_id)
+        port = self.mit_schluessel(app)
+        if not port:
+            return self.admin_adresse(app, host) or self.adresse(app, host, "lehrkraft")
+        rolle = "admin" if konto["rolle"] == ADMIN else "lehrkraft"
+        schluessel = self.schluessel.bilden(app, rolle, konto["id"], konto["name"], self.klassen.fuer(konto))
+        return f"http://{host}:{port}{app['zentrale_anmeldung']['lehrkraft']}#zentrale={schluessel}"
+
+    def schueler_ziel(self, app_id, host, code="", adresse=None, kind_token=None):
+        """Wohin eine Kachel führt: angemeldet in die App, wenn sie das kann. None = zurück zur Startseite."""
+        app = self.app(app_id)
+        if not self.sichtbar(app):
+            return None
+        if not self.klassen.liste:
+            return self.adresse(app, host)
+        sitzung = self.kinder.gueltig(kind_token)
+        klasse = sitzung[0] if sitzung else None
+        if not klasse and code:
+            klasse = self.klassen.nach_code(code, adresse)  # PermissionError bei zu vielen falschen Codes
+        if not klasse or app_id not in klasse.get("apps", []):
+            return None
+        if klasse.get("kinder") and not (sitzung and sitzung[0]["id"] == klasse["id"]):
+            return None  # erst anmelden
+        port = self.mit_schluessel(app)
+        if not port:
+            return self.adresse(app, host)
+        ziel = [{"id": klasse["id"], "name": klasse["name"]}]
+        if klasse.get("kinder"):
+            schluessel = self.schluessel.bilden(app, "kind", sitzung[1]["id"], sitzung[1]["name"], ziel)
+        else:
+            schluessel = self.schluessel.bilden(app, "klasse", klassen=ziel)
+        return f"http://{host}:{port}{app['zentrale_anmeldung']['schueler']}#zentrale={schluessel}"
+
+    def apps_abmelden(self, klassen_id):
+        """„Alle abmelden“ an die Apps weitergeben, die Einmal-Schlüssel annehmen."""
+        klasse = self.klassen.klasse(klassen_id)
+        for app in self.konfig.alle_apps():
+            port = self.mit_schluessel(app)
+            if port:
+                self.schluessel.abmelden(app, port, [{"id": klasse["id"], "name": klasse["name"]}])
+
     def zustand(self, app, ordner):
         if app["art"] == "link":
             return {"zustand": "link"}
@@ -178,6 +245,7 @@ class Zentrale:
                 antwort["code_falsch"] = True
                 return antwort
             antwort["klasse"] = {"name": klasse["name"], "code": klasse["code"]}
+            code = klasse["code"]
             if klasse.get("kinder"):
                 antwort["anmeldung"] = True
                 if not sitzung or sitzung[0]["id"] != klasse["id"]:
@@ -185,10 +253,10 @@ class Zentrale:
                     return antwort
                 antwort["kind"] = {"name": sitzung[1]["name"]}
             erlaubt = set(klasse.get("apps", []))
-        antwort["apps"] = self._kacheln(host, erlaubt)
+        antwort["apps"] = self._kacheln(host, erlaubt, code if self.klassen.liste else None)
         return antwort
 
-    def _kacheln(self, host, erlaubt=None):
+    def _kacheln(self, host, erlaubt=None, code=None):
         apps = []
         for app in self.konfig.alle_apps():
             if not self.sichtbar(app) or (erlaubt is not None and app["id"] not in erlaubt):
@@ -196,8 +264,12 @@ class Zentrale:
             zustand = self.zustand(app, self.ordner(app))["zustand"]
             if zustand in ("fehlt", "gestoppt", "beendet"):
                 continue
+            url = self.adresse(app, host)
+            if zustand == "läuft" and self.mit_schluessel(app):
+                # über die Zentrale: Die App bekommt einen Einmal-Schlüssel mit Klasse (und Kind)
+                url = f"/start/{app['id']}" + (f"?klasse={urllib.parse.quote(code)}" if code else "")
             apps.append({"id": app["id"], "name": app["name"], "symbol": app["symbol"],
-                         "beschreibung": app["beschreibung"], "url": self.adresse(app, host),
+                         "beschreibung": app["beschreibung"], "url": url,
                          "bereit": zustand != "startet", "extern": app["art"] == "link"})
         return apps
 
@@ -238,6 +310,9 @@ class Zentrale:
                 eintrag["url_lehrkraft"] = self.adresse(app, host, "lehrkraft")
                 eintrag["url_admin"] = self.admin_adresse(app, host)
                 eintrag["admin_hinweis"] = (app.get("admin") or {}).get("hinweis", "")
+                if self.mit_schluessel(app):
+                    eintrag["url_admin"] = eintrag["url_lehrkraft"] = f"/lehrkraft/{app['id']}"
+                    eintrag["admin_hinweis"] = "Öffnet die Lehrkraft-Ansicht mit deinen Klassen, ohne Passwort."
             apps.append(eintrag)
         for eintrag in apps:
             andere = [n for n in ports.get(eintrag["port"], []) if n != eintrag["name"]]
@@ -1208,9 +1283,11 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             with open(pfad, "rb") as d:
                 shutil.copyfileobj(d, self.wfile, 256 * 1024)
 
-    def umleiten(self, ziel):
+    def umleiten(self, ziel, kopf=None):
         self.send_response(303)
         self.send_header("Location", ziel)
+        for name, wert in (kopf or {}).items():
+            self.send_header(name, wert)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1340,6 +1417,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if not m.group(2):
                 return self.umleiten(f"/apps/{m.group(1)}/")
             return self.app_datei(z.statische_datei(m.group(1), m.group(2)))
+        m = re.match(r"^/(start|lehrkraft)/([a-z0-9-]+)$", pfad)
+        if m:
+            return self.app_oeffnen(*m.groups())
         if pfad == "/api/anmelde-info":
             return self.senden(200, {"umzug": z.konto.umzug_hinweis} if self.verwaltung_erlaubt() else {})
         if pfad.startswith("/api/"):
@@ -1349,6 +1429,26 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         if re.match(r"^/(css|js|bilder)/[\w.\-/]+$", pfad) or pfad == "/favicon.svg":
             return self.datei(_sicher_im_ordner(z.web, pfad))
         return self.fehler(404, "Nicht gefunden.")
+
+    def app_oeffnen(self, wer, app_id):
+        """Eine App angemeldet öffnen (Kachel bzw. Knopf in der Verwaltung)."""
+        z = self.zentrale
+        try:
+            if wer == "lehrkraft":
+                konto = self.ich()
+                if not konto or konto.get("muss_aendern"):
+                    return self.umleiten("/verwaltung")
+                ziel = z.lehrkraft_ziel(app_id, konto, self.host)
+            else:
+                abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                ziel = z.schueler_ziel(app_id, self.host, (abfrage.get("klasse") or [""])[0],
+                                       self.client_address[0], self.sitzung(KIND_COOKIE))
+        except LookupError:
+            return self.fehler(404, "Diese App gibt es nicht.")
+        except PermissionError as fehler:
+            return self.fehler(429, str(fehler))
+        # Der Schlüssel steht hinter # und gilt nur einmal; trotzdem nicht zwischenspeichern
+        return self.umleiten(ziel or "/", {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     def api_get(self, pfad):
         z = self.zentrale
@@ -1531,7 +1631,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     return self.senden(200, {"karten": z.kinder.hinzufuegen(ich, klassen_id, daten.get("namen"))})
                 if aktion == "kinder-codes":
                     return self.senden(200, {"karten": z.kinder.neuer_code(ich, klassen_id)})
-                return self.senden(200, {"abgemeldet": z.kinder.alle_abmelden(ich, klassen_id)})
+                abgemeldet = z.kinder.alle_abmelden(ich, klassen_id)
+                z.apps_abmelden(klassen_id)
+                return self.senden(200, {"abgemeldet": abgemeldet})
             m = re.match(r"^/api/klassen/([0-9a-f]+)/(umbenennen|apps|code|lehrkraefte|entfernen)$", pfad)
             if m:
                 klassen_id, aktion = m.groups()

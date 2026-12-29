@@ -1430,6 +1430,164 @@ class KinderTest(unittest.TestCase):
             kinder.hinzufuegen(lehrkraft, klasse["id"], [f"Kind {i}" for i in range(kinder_modul.MAX_KINDER)])
 
 
+def schluessel_lesen(schluessel, geheim):
+    """Prüft einen Einmal-Schlüssel wie die App und gibt den Inhalt zurück."""
+    import base64
+    import hashlib
+    import hmac
+    teil, sig = schluessel.split(".")
+    erwartet = hmac.new(geheim.encode(), teil.encode(), hashlib.sha256).digest()
+    if not hmac.compare_digest(base64.urlsafe_b64decode(sig + "=" * (-len(sig) % 4)), erwartet):
+        raise ValueError("Unterschrift falsch")
+    return json.loads(base64.urlsafe_b64decode(teil + "=" * (-len(teil) % 4)))
+
+
+class EinmalschluesselTest(unittest.TestCase):
+    """Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel angemeldet in der NetzWerkstatt an."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.nw = self.z.app("netzwerkstatt")
+        self.admin = self.z.konto.konto(self.z.konto.einrichten("Herr Wagner", "wagner", "geheim12"))
+        mueller_id = self.z.konto.anlegen("Frau Müller", "mueller")[0]
+        self.mueller = self.z.konto.konto(mueller_id)
+        self.k5a = self.z.klassen.anlegen(self.mueller, "5a", ["netzwerkstatt"])
+        self.k6b = self.z.klassen.anlegen(self.admin, "6b", ["netzwerkstatt"])
+        self.k7c = self.z.klassen.anlegen(self.admin, "7c", [])
+        # Die laufende NetzWerkstatt kann Einmal-Schlüssel (sonst fragt die Zentrale /api/info)
+        self.z.mit_schluessel = lambda app: 8300 if app["id"] == "netzwerkstatt" else None
+
+    def lesen(self, ziel):
+        self.assertIn("#zentrale=", ziel)
+        return schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis("netzwerkstatt"))
+
+    def test_geheimnis(self):
+        g = self.z.schluessel.geheimnis("netzwerkstatt")
+        self.assertEqual(len(g), 64)
+        self.assertNotEqual(g, self.z.schluessel.geheimnis("andere-app"))
+        # bleibt nach einem Neustart gleich, liegt nicht in den Einstellungen (und so nicht in der Sicherung)
+        neu = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.assertEqual(neu.schluessel.geheimnis("netzwerkstatt"), g)
+        self.assertNotIn(self.z.schluessel.hauptgeheimnis(), dateien.lesen(os.path.join(self.tmp, "z.json")) or "")
+        self.assertIn("zentrale-geheimnis", server.SELBST["geschuetzt"])
+        # Beim Start bekommt nur die NetzWerkstatt ihr Geheimnis
+        self.assertEqual(self.z._app_umgebung(self.nw), {"NETZWERKSTATT_ZENTRALE_SCHLUESSEL": g})
+        self.assertEqual(self.z._app_umgebung(self.z.app("zeitstrahl-werkstatt")), {})
+        self.assertIn("netzwerkstatt-klassen", self.nw["sicherung"]["pfade"])
+        self.assertIn("netzwerkstatt-klassen", self.nw["geschuetzt"])
+
+    def test_lehrkraft(self):
+        inhalt = self.lesen(self.z.lehrkraft_ziel("netzwerkstatt", self.mueller, "pi.local"))
+        self.assertEqual((inhalt["app"], inhalt["rolle"], inhalt["id"], inhalt["name"]),
+                         ("netzwerkstatt", "lehrkraft", self.mueller["id"], "Frau Müller"))
+        self.assertEqual([k["name"] for k in inhalt["klassen"]], ["5a"])
+        self.assertTrue(0 < inhalt["exp"] - time.time() <= 60)
+        inhalt2 = self.lesen(self.z.lehrkraft_ziel("netzwerkstatt", self.mueller, "pi.local"))
+        self.assertNotEqual(inhalt["n"], inhalt2["n"])
+        ziel = self.z.lehrkraft_ziel("netzwerkstatt", self.admin, "pi.local")
+        self.assertTrue(ziel.startswith("http://pi.local:8300/lehrer#zentrale="))
+        inhalt = self.lesen(ziel)
+        self.assertEqual(inhalt["rolle"], "admin")
+        self.assertEqual(sorted(k["name"] for k in inhalt["klassen"]), ["5a", "6b", "7c"])
+        # Kann die App das nicht (ältere Fassung), bleibt es beim Admin-Bereich
+        self.z.mit_schluessel = lambda app: None
+        self.assertNotIn("#zentrale=", self.z.lehrkraft_ziel("netzwerkstatt", self.mueller, "pi.local"))
+
+    def test_kacheln(self):
+        # Klasse ohne Kinderliste: Zugang für die Klasse
+        ziel = self.z.schueler_ziel("netzwerkstatt", "pi.local", self.k5a["code"], "10.0.0.1")
+        inhalt = self.lesen(ziel)
+        self.assertEqual((inhalt["rolle"], inhalt["klassen"]), ("klasse", [{"id": self.k5a["id"], "name": "5a"}]))
+        self.assertTrue(ziel.startswith("http://pi.local:8300/#zentrale="))
+        # App nicht für die Klasse freigegeben, falscher Code: zurück zur Startseite
+        self.assertIsNone(self.z.schueler_ziel("netzwerkstatt", "pi.local", self.k7c["code"], "10.0.0.1"))
+        self.assertIsNone(self.z.schueler_ziel("netzwerkstatt", "pi.local", "ZZZZZ", "10.0.0.1"))
+        # Klasse mit Kinderliste: erst nach der Anmeldung, dann als Kind
+        mia = self.z.kinder.hinzufuegen(self.mueller, self.k5a["id"], ["Mia"])[0]
+        self.assertIsNone(self.z.schueler_ziel("netzwerkstatt", "pi.local", self.k5a["code"], "10.0.0.1"))
+        token = self.z.kinder.anmelden(self.k5a["code"], mia["id"], mia["pin"], "10.0.0.1")
+        inhalt = self.lesen(self.z.schueler_ziel("netzwerkstatt", "pi.local", "", "10.0.0.1", token))
+        self.assertEqual((inhalt["rolle"], inhalt["id"], inhalt["name"]), ("kind", mia["id"], "Mia"))
+
+    def test_weiterleitung(self):
+        port = freier_port()
+        httpd = server.erstellen(self.z, port, "127.0.0.1")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        class Halt(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
+        oeffner = urllib.request.build_opener(Halt, urllib.request.ProxyHandler({}))
+
+        def ort(pfad):
+            try:
+                oeffner.open(f"http://127.0.0.1:{port}{pfad}")
+            except urllib.error.HTTPError as fehler:
+                return fehler.code, fehler.headers.get("Location"), fehler.headers.get("Cache-Control")
+        # Ohne Anmeldung in der Verwaltung: zur Anmeldung
+        self.assertEqual(ort("/lehrkraft/netzwerkstatt")[:2], (303, "/verwaltung"))
+        status, ziel, cache = ort(f"/start/netzwerkstatt?klasse={self.k5a['code']}")
+        self.assertEqual((status, cache), (303, "no-store"))
+        self.assertEqual(self.lesen(ziel)["rolle"], "klasse")
+        self.assertEqual(ort("/start/netzwerkstatt?klasse=ZZZZZ")[:2], (303, "/"))
+        self.assertEqual(ort("/start/gibt-es-nicht")[0], 404)
+
+    def test_kachel_adresse(self):
+        # Die Kachel führt über /start/<app>, wenn die App läuft und Schlüssel annimmt
+        self.z.zustand = lambda app, ordner: {"zustand": "läuft"}
+        self.z.ordner = lambda app: self.tmp
+        start = self.z.startseite("pi.local", self.k5a["code"], "10.0.0.1")
+        kachel = next(a for a in start["apps"] if a["id"] == "netzwerkstatt")
+        self.assertEqual(kachel["url"], f"/start/netzwerkstatt?klasse={self.k5a['code']}")
+        self.z.mit_schluessel = lambda app: None
+        start = self.z.startseite("pi.local", self.k5a["code"], "10.0.0.1")
+        kachel = next(a for a in start["apps"] if a["id"] == "netzwerkstatt")
+        self.assertTrue(kachel["url"].startswith("http://pi.local:"))
+
+    def test_alle_abmelden(self):
+        gesendet = []
+        self.z.schluessel.abmelden = lambda app, port, klassen: gesendet.append((app["id"], port, klassen))
+        self.z.apps_abmelden(self.k5a["id"])
+        self.assertEqual(gesendet, [("netzwerkstatt", 8300, [{"id": self.k5a["id"], "name": "5a"}])])
+
+    def test_faehig(self):
+        import http.server as hs
+
+        class Info(hs.BaseHTTPRequestHandler):
+            antwort = {}
+
+            def do_GET(self):
+                daten = json.dumps(Info.antwort).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(daten)))
+                self.end_headers()
+                self.wfile.write(daten)
+
+            def log_message(self, *a):
+                pass
+
+        port = freier_port()
+        httpd = hs.HTTPServer(("127.0.0.1", port), Info)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        s = self.z.schluessel
+        Info.antwort = {"app": "NetzWerkstatt", "version": "v0.11.0"}
+        self.assertFalse(s.faehig(self.nw, port))
+        Info.antwort = {"app": "NetzWerkstatt", "zentrale": 1, "zentraleAktiv": True}
+        self.assertFalse(s.faehig(self.nw, port))  # Antwort gilt noch eine Weile
+        s.vergessen("netzwerkstatt")
+        self.assertTrue(s.faehig(self.nw, port))
+        s.vergessen("netzwerkstatt")
+        Info.antwort = {"app": "NetzWerkstatt", "zentrale": 1, "zentraleAktiv": False}  # ohne Geheimnis gestartet
+        self.assertFalse(s.faehig(self.nw, port))
+        self.assertFalse(s.faehig(self.z.app("zeitstrahl-werkstatt"), port))
+
+
 class ServerTest(unittest.TestCase):
     """Startet die Zentrale wirklich, mit einer kleinen eigenen Server-App."""
 

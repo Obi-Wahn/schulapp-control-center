@@ -177,6 +177,7 @@ class Prozesse:
         self.liste_pfad = os.path.join(log_ordner, "laufende-apps.json")
         self.mitbeenden = None  # siehe mitbeenden.py, setzt starten.py
         self.uebernommen = []   # Apps, die noch aus einer früheren Sitzung liefen
+        self.umgebung_fuer = None  # App -> weitere Umgebungsvariablen (z. B. Geheimnis für Einmal-Schlüssel)
         self._uebernehmen()
 
     def mitbeenden_einrichten(self, mitbeenden):
@@ -301,6 +302,8 @@ class Prozesse:
                 wert = werte.get(feld["ort"][1]) if feld.get("umgebung") else None
                 if wert:
                     umgebung[feld["umgebung"]] = str(wert)
+            if self.umgebung_fuer:
+                umgebung.update(self.umgebung_fuer(app))
             log = open(self.log_pfad(app["id"]), "w", encoding="utf-8", errors="replace")
             log.write(f"[Zentrale] {time.strftime('%d.%m.%Y %H:%M:%S')} gestartet: "
                       f"{' '.join(shlex.quote(t) for t in befehl)}\n")
