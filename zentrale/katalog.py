@@ -172,11 +172,15 @@ APPS = [
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/lehrer",
         "admin": {"pfad": "/lehrer", "hinweis": "Anmelden mit dem Lehrer-Passwort (Knopf „Lehrer-Passwort“ auf dieser Karte)."},
+        # Ab NetzWerkstatt v0.12: Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel angemeldet an,
+        # jede Klasse hat dort ihre eigene Datei (Ordner netzwerkstatt-klassen)
+        "zentrale_anmeldung": {"app": "netzwerkstatt", "umgebung": "NETZWERKSTATT_ZENTRALE_SCHLUESSEL",
+                               "lehrkraft": "/lehrer", "schueler": "/"},
         # Wo die App ihr Passwort speichert, damit die Verwaltung es auf Klick zeigen kann
         "passwort_datei": ("netzwerkstatt-daten.json", "teacherPassword"),
         "update": "release_paket",
-        "geschuetzt": ["netzwerkstatt-daten.json"],
-        "sicherung": {"pfade": ["netzwerkstatt-daten.json"]},
+        "geschuetzt": ["netzwerkstatt-daten.json", "netzwerkstatt-klassen"],
+        "sicherung": {"pfade": ["netzwerkstatt-daten.json", "netzwerkstatt-klassen"]},
         "felder": [
             {"name": "port", "titel": "Port", "art": "zahl", "ort": ("zentrale", "port")},
             {"name": "raumcode", "titel": "Fester Raumcode (leer = jedes Mal neu)",

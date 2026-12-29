@@ -158,9 +158,19 @@ Unter **⋯ Mehr → Kinder und Anmeldekarten …** trägt eine Lehrkraft der Kl
 - **Ohne Kinderliste** bleibt die Klasse wie oben: Code eintippen, Apps sehen.
 - **Daten:** gespeichert werden der Name, der Zeitpunkt der letzten Anmeldung und Code und Karte nur als Hash. Die Liste sehen nur die Lehrkräfte der Klasse und Admins. Klasse löschen löscht auch die Kinder.
 
-Die Apps nutzen diese Anmeldung noch nicht. Das kommt mit ihren eigenen Etappen, App für App.
+Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten.
 
-Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten. Die Apps selbst kennen die Klassen noch nicht; das kommt in späteren Schritten.
+### Apps mit Klassen (NetzWerkstatt)
+
+Die **NetzWerkstatt ab v0.12** kennt die Klassen der Zentrale. Wer sie aus der Zentrale öffnet, kommt dort schon angemeldet an. Andere Apps folgen nach und nach; bis dahin öffnen sie sich wie bisher.
+
+- **Lehrkräfte:** **🔑 Admin-Bereich** an der Karte öffnet die Lehrkraft-Ansicht ohne Passwort. Oben steht eine Auswahl mit den eigenen Klassen. Jede Klasse hat in der NetzWerkstatt ihre eigenen Schüler, Arbeiten, Freischaltungen und eigenen Aufgaben (**In andere Klasse kopieren** übernimmt eine eigene Aufgabe). Mehrere Klassen können gleichzeitig arbeiten. Klassen anlegen und umbenennen geht nur in der Zentrale.
+- **Kinder:** Die Kachel führt über die Zentrale in die App. Hat die Klasse eine Kinderliste, ist das Kind dort sofort angemeldet. Ohne Kinderliste fällt nur der Raumcode weg: Name und eigener vierstelliger Code wie bisher.
+- **Alle abmelden** im Kinder-Dialog meldet die Klasse auch in der NetzWerkstatt ab.
+- **Admins** sehen in der NetzWerkstatt alle Klassen und dazu **Bisherige Daten** (alles von vor der Umstellung). Das Lehrer-Passwort der NetzWerkstatt bleibt als Notzugang und ist nur für Admins sichtbar.
+- **So funktioniert es:** Die Zentrale gibt der App beim Start ein Geheimnis mit. Beim Öffnen hängt sie einen damit unterschriebenen **Einmal-Schlüssel** an die Adresse. Er sagt, wer kommt und für welche Klassen, gilt eine Minute und nur einmal. Das Geheimnis liegt in `zentrale-geheimnis` neben den Einstellungen, nicht in der Sicherung. Auf einem neuen Gerät entsteht ein neues; die Apps bekommen es beim nächsten Start.
+- **Nach dem Update:** Die NetzWerkstatt einmal neu starten (**Neu starten** an der Karte), damit sie das Geheimnis bekommt. Bis dahin öffnet sie sich wie bisher mit Passwort.
+- **Daten:** Jede Klasse hat eine eigene Datei im Ordner `netzwerkstatt-klassen` der NetzWerkstatt. Sicherung und Updates berücksichtigen ihn.
 
 ## Sicherung und Wiederherstellung
 
@@ -281,6 +291,9 @@ zentrale/einstellungen.py      Einstellungen der Apps lesen und schreiben
 zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Kommentare zu verlieren
 zentrale/konfig.py             Eigene Einstellungen und selbst ergänzte Apps
 zentrale/konto.py              Konten, Rollen und Anmeldung der Verwaltung
+zentrale/klassen.py            Klassen mit Klassencode und Lehrkräften
+zentrale/kinder.py             Kinder einer Klasse, Anmeldekarten und Anmeldung auf der Startseite
+zentrale/einmalschluessel.py   Einmal-Schlüssel: angemeldet in Apps wie die NetzWerkstatt
 zentrale/sicherung.py          Sicherung und Wiederherstellung als ZIP-Datei
 zentrale/messwerte.py          Zustand des Geräts: Temperatur, Auslastung, Speicher, Laufzeit, Strom
 web/                           Startseite und Verwaltung (HTML, CSS, JavaScript)
@@ -289,6 +302,7 @@ zentrale-einstellungen.json    legt die Zentrale beim ersten Start an (nicht im 
 logs/                          Protokolle der Apps (nicht im Repository)
 apps/                          von der Zentrale installierte Apps (nicht im Repository)
 sicherungen/                   automatische Sicherungen vor dem Wiederherstellen (nicht im Repository)
+zentrale-geheimnis             Geheimnis für die Einmal-Schlüssel (nicht im Repository, nicht in der Sicherung)
 ```
 
 Die Zentrale braucht nur Python 3.9 oder neuer, keine weiteren Pakete. Sie läuft unter Windows, macOS und Linux, auch auf dem Raspberry Pi; die Tests laufen auf GitHub auf allen drei Systemen. Der QR-Code stammt aus der NetzWerkstatt.

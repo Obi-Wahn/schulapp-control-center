@@ -224,6 +224,7 @@ __marimo__/
 
 # Schulapp-Zentrale: lokale Einstellungen, Protokolle und installierte Apps
 zentrale-einstellungen.json
+zentrale-geheimnis
 logs/
 apps/
 .tmp-*
