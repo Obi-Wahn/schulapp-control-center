@@ -13,6 +13,13 @@
   const merken = (code) => { try { if (code) localStorage.setItem(SPEICHER, code); else localStorage.removeItem(SPEICHER); } catch (e) { /* privat */ } };
   let code = new URLSearchParams(location.search).get('klasse') || (() => { try { return localStorage.getItem(SPEICHER) || ''; } catch (e) { return ''; } })();
   let klasse = null;
+  let gewaehlt = null; // Kind, das seinen Namen angetippt hat
+  const senden = async (pfad, daten) => {
+    const antwort = await fetch(pfad, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Zentrale': '1' }, body: JSON.stringify(daten || {}) });
+    const json = await antwort.json().catch(() => ({}));
+    if (!antwort.ok) throw new Error(json.fehler || 'Das hat nicht geklappt.');
+    return json;
+  };
 
   // Ein Symbol aus zwei Emojis (z. B. ⌨️🖱️) wird übereinandergelegt:
   // das erste groß, das zweite kleiner unten rechts darauf.
@@ -66,11 +73,63 @@
       $('klasse-zeile').classList.toggle('versteckt', !klasse);
       $('klasse-name').textContent = klasse ? klasse.name : '';
       if (fragen && document.activeElement !== $('code')) $('code').focus();
+      // Persönliche Anmeldung, wenn die Klasse eine Liste der Kinder hat
+      const kind = daten.kind || null;
+      const namen = daten.kinder || null;
+      if (gewaehlt && (!namen || !namen.some((n) => n.id === gewaehlt.id))) gewaehlt = null;
+      $('kind-zeile').classList.toggle('versteckt', !kind);
+      $('kind-name').textContent = kind ? kind.name : '';
+      $('kind-abmelden').classList.toggle('versteckt', !kind);
+      $('klasse-wechseln').classList.toggle('versteckt', !!kind);
+      $('kind-namen').replaceChildren(...(namen || []).map((n) => {
+        const knopf = document.createElement('button');
+        knopf.type = 'button'; knopf.className = 'kind-name'; knopf.textContent = n.name;
+        knopf.addEventListener('click', () => waehlen(n));
+        return knopf;
+      }));
+      kindAnzeigen(namen);
       const liste = $('kacheln');
       liste.replaceChildren(...daten.apps.map(kachel));
-      $('leer').classList.toggle('versteckt', fragen || daten.apps.length > 0);
+      $('leer').classList.toggle('versteckt', fragen || !!namen || daten.apps.length > 0);
     } catch (e) { /* Server kurz weg: beim nächsten Mal wieder */ }
   }
+
+  function kindAnzeigen(namen) {
+    $('kind-wahl').classList.toggle('versteckt', !namen || !!gewaehlt);
+    $('kind-formular').classList.toggle('versteckt', !namen || !gewaehlt);
+    $('kind-gewaehlt').textContent = gewaehlt ? gewaehlt.name : '';
+  }
+  function waehlen(n) {
+    gewaehlt = n;
+    $('kind-code').value = '';
+    $('kind-meldung').classList.add('versteckt');
+    kindAnzeigen([n]);
+    $('kind-code').focus();
+  }
+  $('kind-zurueck').addEventListener('click', () => {
+    gewaehlt = null; letzter = '';
+    laden();
+  });
+  $('kind-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await senden('/api/schueler/anmelden', { klasse: code, kind: gewaehlt.id, code: $('kind-code').value });
+      gewaehlt = null;
+    } catch (fehler) {
+      $('kind-code').value = '';
+      $('kind-meldung').textContent = fehler.message;
+      $('kind-meldung').classList.remove('versteckt');
+      $('kind-code').focus();
+      return;
+    }
+    letzter = '';
+    laden();
+  });
+  $('kind-abmelden').addEventListener('click', async () => {
+    try { await senden('/api/schueler/abmelden'); } catch (e) { /* trotzdem neu laden */ }
+    gewaehlt = null; letzter = '';
+    laden();
+  });
 
   function codeFehler(text) {
     code = ''; merken(''); letzter = '';
@@ -115,7 +174,22 @@
     qrZeigen($('qr-flaeche').classList.contains('versteckt'));
   });
 
-  laden();
+  // Anmeldekarte: Der persönliche QR-Code führt auf …/?karte=…
+  async function start() {
+    const karte = new URLSearchParams(location.search).get('karte');
+    if (karte) {
+      history.replaceState(null, '', location.pathname); // Karte nicht im Verlauf lassen
+      try {
+        const antwort = await senden('/api/schueler/karte', { karte });
+        code = antwort.klasse; merken(code);
+      } catch (fehler) {
+        $('code-meldung').textContent = fehler.message;
+        $('code-meldung').classList.remove('versteckt');
+      }
+    }
+    laden();
+  }
+  start();
   setInterval(laden, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) laden(); });
 })();

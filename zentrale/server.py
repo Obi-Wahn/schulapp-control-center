@@ -19,11 +19,13 @@ from http import cookies
 
 from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, zip_apps)
+from .kinder import Kinder
 from .klassen import Klassen
 from .konto import ADMIN, Konto, oeffentlich
 from .prozesse import VERDECKT, Prozesse
 
 COOKIE = "zentrale_sitzung"
+KIND_COOKIE = "zentrale_kind"  # Anmeldung eines Kindes, nie für die Verwaltung
 THEMEN = ("wald", "ozean", "sonne", "beere", "kirsche", "schiefer", "kontrast")
 MODI = ("auto", "hell", "dunkel")
 KOPF = "X-Zentrale"  # eigener Kopf: Fremde Webseiten können ihn nicht ohne Rückfrage senden
@@ -67,6 +69,7 @@ class Zentrale:
         self.konfig = konfig_modul.Konfig(konfig_pfad or os.path.join(basis, "zentrale-einstellungen.json"))
         self.konto = Konto(self.konfig)
         self.klassen = Klassen(self.konfig, self.konto)
+        self.kinder = Kinder(self.konfig, self.klassen)
         self.prozesse = Prozesse(os.path.join(basis, "logs"))
         self.apps_ordner = os.path.join(basis, "apps")
         self.sicherungen_ordner = os.path.join(basis, "sicherungen")
@@ -154,21 +157,33 @@ class Zentrale:
 
     # ---------- Schüler ----------
 
-    def startseite(self, host, code=None, adresse=None):
-        """Die Kacheln für die Schüler. Gibt es Klassen, nur mit Klassencode und nur die Apps der Klasse."""
+    def startseite(self, host, code=None, adresse=None, kind_token=None):
+        """Die Kacheln für die Schüler. Gibt es Klassen, nur mit Klassencode und nur die Apps der Klasse.
+
+        Hat die Klasse eine Liste der Kinder, erst nach der Anmeldung des Kindes."""
         z = self.konfig.zentrale
         antwort = {"name": z["name"], "untertitel": z.get("untertitel", ""), "apps": [],
                    "adresse": self.eigene_adresse(), "gestartet": self.gestartet, "thema": z.get("thema", "wald"),
                    "modus": z.get("modus", "auto"), "klassen": bool(self.klassen.liste), "klasse": None}
         erlaubt = None
         if self.klassen.liste:
-            if not code:
-                return antwort
-            klasse = self.klassen.nach_code(code, adresse)  # PermissionError bei zu vielen falschen Codes
+            sitzung = self.kinder.gueltig(kind_token)
+            if code:
+                klasse = self.klassen.nach_code(code, adresse)  # PermissionError bei zu vielen falschen Codes
+            else:
+                klasse = sitzung[0] if sitzung else None
+                if not klasse:
+                    return antwort
             if not klasse:
                 antwort["code_falsch"] = True
                 return antwort
             antwort["klasse"] = {"name": klasse["name"], "code": klasse["code"]}
+            if klasse.get("kinder"):
+                antwort["anmeldung"] = True
+                if not sitzung or sitzung[0]["id"] != klasse["id"]:
+                    antwort["kinder"] = self.kinder.namen(klasse)
+                    return antwort
+                antwort["kind"] = {"name": sitzung[1]["name"]}
             erlaubt = set(klasse.get("apps", []))
         antwort["apps"] = self._kacheln(host, erlaubt)
         return antwort
@@ -557,7 +572,9 @@ class Zentrale:
             apps = set(klasse.get("apps", [])) & angeboten
             aktiv = "alle" if apps == angeboten else next(
                 (p["id"] for p in profile if set(p.get("apps", [])) & angeboten == apps), None)
-            liste.append(self.klassen.oeffentlich(klasse, konto, aktiv))
+            eintrag = self.klassen.oeffentlich(klasse, konto, aktiv)
+            eintrag["kinder"] = self.kinder.oeffentlich(klasse)
+            liste.append(eintrag)
         return liste
 
     def eigene_app_speichern(self, daten):
@@ -1088,7 +1105,7 @@ LEHRKRAFT_DARF = {
     "GET": (r"/api/verwaltung", r"/api/zustand", r"/api/ich", r"/api/apps/[a-z0-9-]+/passwort"),
     "POST": (r"/api/abmelden", r"/api/ich", r"/api/ich/passwort", r"/api/alle-zeigen",
              r"/api/apps/[a-z0-9-]+/starten", r"/api/profile", r"/api/profile/[a-z0-9-]+/(anwenden|entfernen)",
-             r"/api/klassen", r"/api/klassen/[0-9a-f]+/[a-z-]+"),
+             r"/api/klassen", r"/api/klassen/[0-9a-f]+/[a-z-]+", r"/api/klassen/[0-9a-f]+/kinder/[0-9a-f]+/[a-z-]+"),
 }
 # Solange ein Startpasswort gilt, nur das eigene Passwort ändern oder abmelden
 MUSS_AENDERN_DARF = {("GET", "/api/ich"), ("POST", "/api/ich/passwort"), ("POST", "/api/abmelden")}
@@ -1214,7 +1231,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             return lan_adresse()
         return host
 
-    def sitzung(self):
+    def sitzung(self, name=COOKIE):
         roh = self.headers.get("Cookie")
         if not roh:
             return None
@@ -1222,7 +1239,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             keks = cookies.SimpleCookie(roh)
         except cookies.CookieError:
             return None
-        return keks[COOKIE].value if COOKIE in keks else None
+        return keks[name].value if name in keks else None
 
     def verwaltung_erlaubt(self):
         return self.lokal or self.zentrale.konfig.zentrale.get("verwaltung_im_netz", False)
@@ -1262,6 +1279,30 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             raise ValueError("Ungültige Anfrage.")
         return daten
 
+    def schueler_post(self, pfad):
+        """Anmelden und Abmelden der Kinder, von jedem Gerät im Schulnetz."""
+        z = self.zentrale
+        try:
+            daten = self.koerper()
+        except ValueError:
+            return self.fehler(400, "Ungültige Anfrage.")
+        keks = lambda token, dauer: {"Set-Cookie": f"{KIND_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={dauer}"}
+        try:
+            if pfad == "/api/schueler/anmelden":
+                token = z.kinder.anmelden(daten.get("klasse"), daten.get("kind"), daten.get("code"), self.client_address[0])
+                return self.senden(200, {"ok": True}, kopf=keks(token, 43200))
+            if pfad == "/api/schueler/karte":
+                token, klasse = z.kinder.mit_karte(daten.get("karte"), self.client_address[0])
+                return self.senden(200, {"klasse": klasse["code"]}, kopf=keks(token, 43200))
+            if pfad == "/api/schueler/abmelden":
+                z.kinder.abmelden(self.sitzung(KIND_COOKIE))
+                return self.senden(200, {"ok": True}, kopf=keks("", 0))
+        except PermissionError as fehler:
+            return self.fehler(429, str(fehler))
+        except (ValueError, LookupError) as fehler:
+            return self.fehler(400, str(fehler))
+        return self.fehler(404, "Unbekannte Adresse.")
+
     def keks_setzen(self, token):
         return {"Set-Cookie": f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200"}
 
@@ -1279,7 +1320,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
                 return self.senden(200, z.startseite(self.host, (abfrage.get("klasse") or [""])[0],
-                                                     self.client_address[0]))
+                                                     self.client_address[0], self.sitzung(KIND_COOKIE)))
             except PermissionError as fehler:
                 return self.fehler(429, str(fehler))
         if pfad in ("/verwaltung", "/verwaltung/"):
@@ -1374,6 +1415,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         z = self.zentrale
         if self.headers.get(KOPF) != "1":
             return self.fehler(403, "Anfrage abgelehnt.")
+        if pfad.startswith("/api/schueler/"):
+            return self.schueler_post(pfad)
         if not self.verwaltung_erlaubt():
             return self.fehler(403, "Die Verwaltung geht nur am Lehrer-PC.")
         if pfad == "/api/sicherung/hochladen":
@@ -1471,6 +1514,24 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if pfad == "/api/klassen":
                 klasse = z.klassen.anlegen(ich, daten.get("name"))
                 return self.senden(200, {"id": klasse["id"], "code": klasse["code"]})
+            m = re.match(r"^/api/klassen/([0-9a-f]+)/kinder/([0-9a-f]+)/(code|umbenennen|entfernen)$", pfad)
+            if m:
+                klassen_id, kind_id, aktion = m.groups()
+                if aktion == "code":
+                    return self.senden(200, {"karten": z.kinder.neuer_code(ich, klassen_id, [kind_id])})
+                if aktion == "umbenennen":
+                    z.kinder.umbenennen(ich, klassen_id, kind_id, daten.get("name"))
+                else:
+                    z.kinder.entfernen(ich, klassen_id, kind_id)
+                return self.senden(200, {"ok": True})
+            m = re.match(r"^/api/klassen/([0-9a-f]+)/(kinder|kinder-codes|kinder-abmelden)$", pfad)
+            if m:
+                klassen_id, aktion = m.groups()
+                if aktion == "kinder":
+                    return self.senden(200, {"karten": z.kinder.hinzufuegen(ich, klassen_id, daten.get("namen"))})
+                if aktion == "kinder-codes":
+                    return self.senden(200, {"karten": z.kinder.neuer_code(ich, klassen_id)})
+                return self.senden(200, {"abgemeldet": z.kinder.alle_abmelden(ich, klassen_id)})
             m = re.match(r"^/api/klassen/([0-9a-f]+)/(umbenennen|apps|code|lehrkraefte|entfernen)$", pfad)
             if m:
                 klassen_id, aktion = m.groups()

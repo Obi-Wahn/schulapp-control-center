@@ -35,9 +35,25 @@
     <div id="code-meldung" class="meldung fehler versteckt" role="alert"></div>
   </form>
   <div id="klasse-zeile" class="klasse-zeile versteckt">
-    <span>Klasse <strong id="klasse-name"></strong></span>
+    <span>Klasse <strong id="klasse-name"></strong><span id="kind-zeile" class="versteckt"> · Angemeldet als <strong id="kind-name"></strong></span></span>
     <button type="button" class="klein" id="klasse-wechseln">Klasse wechseln</button>
+    <button type="button" class="klein versteckt" id="kind-abmelden">Abmelden</button>
   </div>
+  <section id="kind-wahl" class="kind-anmeldung versteckt" aria-labelledby="kind-wahl-titel">
+    <h2 id="kind-wahl-titel">Wer bist du?</h2>
+    <p class="leise">Tippe auf deinen Namen.</p>
+    <div id="kind-namen" class="kind-namen"></div>
+  </section>
+  <form id="kind-formular" class="code-formular versteckt" autocomplete="off">
+    <label for="kind-code">Hallo <span id="kind-gewaehlt"></span>! Dein Code</label>
+    <p class="leise">Die vier Ziffern von deiner Anmeldekarte.</p>
+    <div class="code-zeile">
+      <input id="kind-code" name="code" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" placeholder="••••" required>
+      <button type="submit" class="haupt">Los</button>
+    </div>
+    <div id="kind-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <button type="button" class="klein" id="kind-zurueck">← Das bin ich nicht</button>
+  </form>
   <div id="kacheln" class="kacheln" aria-live="polite"></div>
   <div id="leer" class="leer versteckt">
     <div class="gross">💤</div>
