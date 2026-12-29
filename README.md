@@ -160,9 +160,9 @@ Unter **⋯ Mehr → Kinder und Anmeldekarten …** trägt eine Lehrkraft der Kl
 
 Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten.
 
-### Apps mit Klassen (NetzWerkstatt, Zeitstrahl-Werkstatt)
+### Apps mit Klassen (NetzWerkstatt, Zeitstrahl-Werkstatt) und der Coding-Wettbewerb
 
-Die **NetzWerkstatt ab v0.12** und die **Zeitstrahl-Werkstatt** (aktueller Stand) kennen die Klassen der Zentrale. Wer sie aus der Zentrale öffnet, kommt dort schon angemeldet an. Andere Apps folgen nach und nach; bis dahin öffnen sie sich wie bisher.
+Die **NetzWerkstatt ab v0.12** und die **Zeitstrahl-Werkstatt** (aktueller Stand) kennen die Klassen der Zentrale. Der **Coding-Wettbewerb** kennt die Konten der Lehrkräfte (siehe unten). Wer sie aus der Zentrale öffnet, kommt dort schon angemeldet an. Andere Apps folgen nach und nach; bis dahin öffnen sie sich wie bisher.
 
 - **Lehrkräfte:** **🔑 Admin-Bereich** an der Karte öffnet die Lehrkraft-Ansicht ohne Passwort. Oben steht eine Auswahl mit den eigenen Klassen. Jede Klasse hat in der NetzWerkstatt ihre eigenen Schüler, Arbeiten, Freischaltungen und eigenen Aufgaben (**In andere Klasse kopieren** übernimmt eine eigene Aufgabe). Mehrere Klassen können gleichzeitig arbeiten. Klassen anlegen und umbenennen geht nur in der Zentrale.
 - **Kinder:** Die Kachel führt über die Zentrale in die App. Hat die Klasse eine Kinderliste, ist das Kind dort sofort angemeldet. Ohne Kinderliste fällt nur der Raumcode weg: Name und eigener vierstelliger Code wie bisher.
@@ -179,6 +179,13 @@ In der **Zeitstrahl-Werkstatt**:
 - **Admins** sehen alle Klassen und **Bisherige Daten**. Beim ersten Öffnen als Admin kopiert die Werkstatt die bisherigen Zeitstrahlen einmal in das Admin-Konto. Das Passwort der Werkstatt bleibt der Notzugang.
 - **Nach dem Update:** die Zeitstrahl-Werkstatt einmal neu starten, damit sie das Geheimnis bekommt.
 - **Daten:** `daten/klassen/<Klasse>` und `daten/lehrkraefte/<Konto>` in der Werkstatt, beides in der Sicherung. Tageskopien liegen unter `daten/sicherungen` und bleiben wie bisher draußen.
+
+Im **Coding-Wettbewerb** (aktueller Stand):
+
+- **Lehrkräfte:** **🔑 Admin-Bereich** öffnet die Steuerzentrale mit dem eigenen Konto. Jede Lehrkraft sieht ihre eigenen Wettbewerbe und die, die jemand mit ihr geteilt hat. Löschen, Teilen und Weitergeben darf nur, wem der Wettbewerb gehört. Die bisherigen Wettbewerbe gehören danach dem ersten Admin, der den Wettbewerb so öffnet.
+- **Kinder:** Klassen und Kinderliste spielen hier keine Rolle. Die Kachel führt auf die Startseite, die Teams melden sich wie bisher selbst an. Laufen mehrere Wettbewerbe, wählen sie ihren dort aus oder scannen den QR-Code ihrer Lehrkraft.
+- **Notzugang:** Das Admin-Passwort aus den Einstellungen sieht weiter alle Wettbewerbe.
+- **Nach dem Update:** den Coding-Wettbewerb aktualisieren und einmal neu starten, damit er das Geheimnis bekommt.
 
 ## Sicherung und Wiederherstellung
 
