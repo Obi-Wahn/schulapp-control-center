@@ -434,3 +434,19 @@ button.profil.neu { border-style: dashed; color: var(--text-leise); }
   .app .seite { flex-wrap: wrap; gap: 8px 14px; }
   .app .seite .schalter { white-space: nowrap; }
 }
+
+/* ---------- Konten ---------- */
+
+body.lehrkraft .nur-admin { display: none !important; }
+.menue-liste .ich { font-size: .85rem; padding: 6px 10px 8px; border-bottom: 1px solid var(--linie); margin-bottom: 4px; }
+.konten-liste { display: flex; flex-direction: column; gap: 8px; margin: 1em 0; }
+.konto-zeile {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; border: 1px solid var(--linie); border-radius: 12px; background: var(--flaeche);
+}
+.konto-zeile.aus { opacity: .65; }
+.konto-zeile .knoepfe { display: flex; gap: 6px; flex-wrap: wrap; }
+.konto-neu-felder { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.konto-neu-felder label { margin-top: 0; }
+@media (max-width: 640px) { .konto-neu-felder { grid-template-columns: 1fr; } }
+#konto-neu-formular { padding: 0; }

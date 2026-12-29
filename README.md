@@ -35,7 +35,7 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 2. [Einrichten (einmalig)](#einrichten-einmalig)
 3. [Starten](#starten) und [Beenden](#beenden)
 4. [Für die Klasse](#für-die-klasse)
-5. [Die Verwaltung](#die-verwaltung)
+5. [Die Verwaltung](#die-verwaltung) und [Konten der Lehrkräfte](#konten-der-lehrkräfte)
 6. [Sicherung und Wiederherstellung](#sicherung-und-wiederherstellung)
 7. [Neue Apps ergänzen](#neue-apps-ergänzen)
 8. [Raspberry Pi](#raspberry-pi)
@@ -46,7 +46,7 @@ Weitere Apps lassen sich in der Verwaltung mit **＋ App hinzufügen** ergänzen
 
 1. [Python](https://www.python.org/downloads/) installieren.
 2. Auf dieser Seite **Code → Download ZIP**, entpacken, am besten in denselben Ordner wie die Schul-Apps.
-3. `starten-windows.bat` (Windows) bzw. `starten-mac.command` (Mac) doppelklicken, Passwort festlegen, Apps starten.
+3. `starten-windows.bat` (Windows) bzw. `starten-mac.command` (Mac) doppelklicken, Admin-Konto anlegen, Apps starten.
 4. Die Startseite für die Klasse (Adresse oben in der Verwaltung) an den Beamer und dort **▦ QR-Code** aufklappen: Die Klasse sieht alle freigegebenen Apps.
 
 ## Einrichten (einmalig)
@@ -69,7 +69,7 @@ oder in der Konsole `python3 starten.py` (Windows: `py starten.py`).
 
 **Mac:** Beim ersten Mal Rechtsklick auf `starten-mac.command` → „Öffnen“ → „Öffnen“. Ab macOS 15 stattdessen in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“ klicken. Beim ersten Start fragt macOS, ob Python eingehende Verbindungen annehmen darf: **„Erlauben“**. Die NetzWerkstatt muss nicht mehr extra per Rechtsklick geöffnet werden; das übernimmt die Zentrale.
 
-Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8000/verwaltung`. Beim ersten Mal legt man dort ein Passwort für die Verwaltung fest. **Das Fenster während des Unterrichts offen lassen.**
+Es öffnet sich ein Fenster mit den Adressen, und der Browser zeigt die Verwaltung unter `http://localhost:8000/verwaltung`. Beim ersten Mal legt man dort das Admin-Konto an (Name, Benutzername, Passwort). **Das Fenster während des Unterrichts offen lassen.**
 
 ## Beenden
 
@@ -91,7 +91,7 @@ Die Startseite zeigt eine Kachel für jede App, die läuft und für Schüler sic
 
 ## Die Verwaltung
 
-Oben in der Kopfleiste stehen **Schüleransicht**, **Updates prüfen** und **＋ App hinzufügen**. Seltener Gebrauchtes liegt im Menü **☰ Mehr**: **Einstellungen der Zentrale**, **Sicherung** und **Abmelden**.
+Oben in der Kopfleiste stehen **Schüleransicht**, **Updates prüfen** und **＋ App hinzufügen**. Seltener Gebrauchtes liegt im Menü **☰ Mehr**: **Konten der Lehrkräfte**, **Einstellungen der Zentrale**, **Sicherung**, **Mein Konto** und **Abmelden**. Daneben steht, wer gerade angemeldet ist.
 
 Darunter steht in einer schmalen Zeile die Adresse der **Startseite für die Klasse** mit dem Knopf **⧉ Kopieren**. Es folgt ein Kasten für das Gerät (auf dem Pi „Raspberry Pi“) mit seinem **Zustand** (alle 10 Sekunden frisch) und den Knöpfen **Alle stoppen**, **Zentrale beenden** und, wo erlaubt, **Pi neu starten** und **Pi herunterfahren**. Zum Zustand gehören CPU-Temperatur, Auslastung, freier Arbeitsspeicher, freier Platz (auf dem Pi: SD-Karte) und wie lange das Gerät schon läuft. Auf dem Raspberry Pi kommt die Stromversorgung dazu. Wird es kritisch, färbt sich der Wert orange oder rot: ab 70 °C (ab 80 °C rot), unter 1 GB freiem Platz, bei weniger als 10 % freiem Arbeitsspeicher und wenn das Netzteil zu wenig Strom liefert. Unter Windows und macOS fehlt die Temperatur, weil sie dort nur mit Zusatzprogrammen lesbar ist.
 
@@ -118,7 +118,20 @@ Je App gibt es die wichtigsten Knöpfe direkt auf der Karte (Starten oder Stoppe
 
 <img src="docs/bilder/farb-themes.png" width="70%" alt="Dialog „Einstellungen der Zentrale“ mit Überschrift, sieben Farb-Themen zur Auswahl, Helligkeit und Passwort">
 
-Unter **☰ Mehr → Einstellungen der Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite, ein neues Passwort und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
+Unter **☰ Mehr → Einstellungen der Zentrale** stehen das **Farb-Thema** (Wald, Ozean, Sonne, Beere, Kirsche, Schiefer oder Kontrast für den Beamer), die **Helligkeit** (wie das Gerät, immer hell, immer dunkel), die Überschrift der Startseite und ob die Verwaltung auch an anderen Geräten im Schulnetz erreichbar ist (Standard: nur an diesem PC).
+
+## Konten der Lehrkräfte
+
+Jede Lehrkraft meldet sich mit eigenem **Benutzernamen und Passwort** an. Das ist vor allem für den Pi in der Schule gedacht, den mehrere Kolleginnen und Kollegen von ihren eigenen Geräten aus nutzen (dafür in den Einstellungen der Zentrale „Verwaltung auch an anderen Geräten im Schulnetz“ einschalten).
+
+- **Rollen:** Ein **Admin** darf alles. Eine **Lehrkraft** öffnet Apps und ihre Admin-Bereiche, startet gestoppte Apps, wendet Unterrichtsprofile an und blendet alle Apps ein. Apps hinzufügen, entfernen, einstellen, stoppen und aktualisieren, Profile bearbeiten, Sicherung, Protokolle, Einstellungen der Zentrale, Updates und Pi neu starten oder ausschalten bleiben beim Admin. Die Zentrale prüft das bei jeder Anfrage, nicht nur in der Oberfläche.
+- **Konten anlegen** (nur Admin): **☰ Mehr → Konten der Lehrkräfte**. Name eintragen, der Benutzername wird vorgeschlagen (z. B. „Frau Müller“ → `mueller`). Die Zentrale würfelt ein **Startpasswort** wie `k7mp-x3rt-9wqa` und zeigt es genau einmal. Beim ersten Anmelden muss die Lehrkraft ein eigenes Passwort wählen (mindestens 8 Zeichen). Dort lassen sich Konten auch **sperren**, **löschen**, zum Admin machen und ihr **Passwort zurücksetzen** (neues Startpasswort). Das letzte Admin-Konto lässt sich weder löschen noch sperren.
+- **Mein Konto:** eigenen Namen und eigenes Passwort ändern. Nach einem neuen Passwort sind andere Geräte abgemeldet.
+- **Lehrer-Passwörter der Apps:** Solange die Apps selbst noch keine Konten kennen, sieht man mit ihrem Passwort alle Daten der App. Lehrkräfte sehen es deshalb nicht. Im Dialog **🔑 Lehrer-Passwort** kann ein Admin es je App für Lehrkräfte freigeben.
+- **Umstieg:** Gab es vorher nur das eine Passwort der Verwaltung, wird daraus das Admin-Konto mit dem Benutzernamen `admin` und demselben Passwort. Die Anmeldeseite weist einmal darauf hin.
+- **Passwort des Admins vergessen:** `python3 starten.py --passwort` im Ordner der Zentrale setzt ein neues.
+
+Die Konten stehen in `zentrale-einstellungen.json`, Passwörter nur als Hash (PBKDF2). Die Sicherung enthält die Konten, Wiederherstellen bringt sie zurück (siehe unten).
 
 ## Sicherung und Wiederherstellung
 
@@ -140,7 +153,8 @@ Das Maus- und Tastatur-Training hat keine Daten in der Zentrale, der Fortschritt
 
 - Laufende Apps werden kurz gestoppt und danach wieder gestartet.
 - Ordner wie `daten/` oder `uploads/` werden ganz durch den Stand aus der Sicherung ersetzt. PDFs der Scratch-Anleitungen kommen nur dazu, gelöscht wird dort nichts.
-- Die Ordner der Apps, Port, Passwort und „Verwaltung im Schulnetz“ der Zentrale bleiben, wie sie auf diesem Rechner sind. So lässt sich eine Sicherung vom Windows-PC auch auf dem Pi einspielen.
+- Die Konten der Lehrkräfte kommen mit (auch ihre Passwörter, als Hash). Danach meldet man sich neu an. Eine ältere Sicherung ohne Konten lässt die Konten auf dem Gerät, wie sie sind.
+- Die Ordner der Apps, Port und „Verwaltung im Schulnetz“ der Zentrale bleiben, wie sie auf diesem Rechner sind. So lässt sich eine Sicherung vom Windows-PC auch auf dem Pi einspielen.
 - Vorher legt die Zentrale eine Sicherung des jetzigen Stands in `sicherungen/` an (die letzten fünf bleiben).
 - Eine App muss auf dem Rechner installiert sein, bevor ihre Daten zurückkommen. Nach einem SD-Karten-Defekt also erst die Zentrale einrichten, die Apps installieren, dann wiederherstellen.
 
@@ -185,7 +199,7 @@ Die Zentrale läuft mit allen eingebauten Apps auf einem Raspberry Pi 4 oder 5 m
    ```bash
    ./pi-einrichten.sh
    ```
-   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort der Verwaltung ab, erlaubt auf Wunsch die Verwaltung im Schulnetz, Neustart und Herunterfahren sowie System-Updates aus der Verwaltung und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8000/verwaltung`.
+   Das Skript installiert Python und git, dazu Node.js 24 (LTS) von [NodeSource](https://github.com/nodesource/distributions), weil Debian nur das ältere Node 20 mitbringt. Klappt NodeSource nicht (oder auf einem 32-Bit-System), nimmt es das Node.js von Debian, damit läuft die Zeitstrahl-Werkstatt auch. Danach fragt es das Passwort des Admin-Kontos ab, erlaubt auf Wunsch die Verwaltung im Schulnetz, Neustart und Herunterfahren sowie System-Updates aus der Verwaltung und richtet den Dienst `schulapp-zentrale` ein. Ab dann startet die Zentrale bei jedem Einschalten von selbst, ohne Browser und ohne offenes Terminal. Am Ende zeigt es die Adressen, etwa `http://192.168.178.78:8000/verwaltung`.
 3. **Apps installieren:** in der Verwaltung bei jeder App **Von GitHub installieren**. Die NetzWerkstatt holt die Zentrale passend für den Pi (ARM); dafür braucht es eine NetzWerkstatt-Version, deren Linux-Paket `netzwerkstatt-arm64` enthält.
 4. **Feste Adresse:** Die Adresse des Pi im Router reservieren (oder mit `sudo nmtui` fest einstellen), sonst ändern sich Adresse und QR-Code.
 5. **Uhrzeit:** Der Pi 4 hat keine Uhr mit Batterie. Ohne Internet läuft er mit der Zeit weiter, zu der er zuletzt lief. Mit `timedatectl` prüfen, bei Bedarf `sudo timedatectl set-timezone Europe/Berlin` und `sudo date -s "2026-10-05 08:00"`. Wichtig vor allem für den Coding-Wettbewerb (Restzeit, Zeitstempel).
@@ -199,7 +213,7 @@ Im Alltag:
 | Pi neu starten oder ausschalten | in der Verwaltung **↻ Pi neu starten** bzw. **⏼ Pi herunterfahren** (oder `sudo reboot` / `sudo poweroff`) |
 | Neu starten (auch nach **⏻ Zentrale beenden** in der Verwaltung) | `sudo systemctl restart schulapp-zentrale` |
 | Ausgaben ansehen | `journalctl -u schulapp-zentrale -f` |
-| Passwort der Verwaltung ändern | `python3 starten.py --passwort` |
+| Passwort des Admin-Kontos ändern (z. B. vergessen) | `python3 starten.py --passwort` |
 | Autostart abschalten | `./pi-einrichten.sh --entfernen` |
 | Zentrale aktualisieren | in der Verwaltung **Updates prüfen**, dann **Zentrale aktualisieren** (oder `git pull` und `sudo systemctl restart schulapp-zentrale`) |
 
@@ -237,7 +251,7 @@ zentrale/pin.py                Lehrkraft-PIN solcher Programme einrichten und zu
 zentrale/einstellungen.py      Einstellungen der Apps lesen und schreiben
 zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Kommentare zu verlieren
 zentrale/konfig.py             Eigene Einstellungen und selbst ergänzte Apps
-zentrale/konto.py              Passwort und Anmeldung der Verwaltung
+zentrale/konto.py              Konten, Rollen und Anmeldung der Verwaltung
 zentrale/sicherung.py          Sicherung und Wiederherstellung als ZIP-Datei
 zentrale/messwerte.py          Zustand des Geräts: Temperatur, Auslastung, Speicher, Laufzeit, Strom
 web/                           Startseite und Verwaltung (HTML, CSS, JavaScript)

@@ -7,7 +7,7 @@ Einstellungen der Zentrale selbst. Aufbau der ZIP-Datei:
     zentrale/zentrale-einstellungen.json   Einstellungen der Zentrale
     apps/<app-id>/<pfad>                   Dateien aus dem Ordner der App
 
-Beim Wiederherstellen bleiben die Ordner-Pfade, das Passwort und der Port
+Beim Wiederherstellen bleiben die Ordner-Pfade und der Port
 der Zentrale so, wie sie auf diesem Rechner sind. So lässt sich eine
 Sicherung vom Windows-PC auch auf dem Raspberry Pi einspielen.
 """
@@ -239,7 +239,7 @@ def lesen(pfad):
 # ---------- Wiederherstellen ----------
 
 def zentrale_zusammenfuehren(aktuell, gesichert):
-    """Einstellungen aus der Sicherung, aber Ordner, Passwort und Port von diesem Rechner."""
+    """Einstellungen und Konten aus der Sicherung, aber Ordner und Port von diesem Rechner."""
     if not isinstance(gesichert, dict):
         raise SicherungFehler("Die Einstellungen der Zentrale in der Sicherung sind beschädigt.")
     neu = copy.deepcopy(gesichert)
@@ -248,6 +248,13 @@ def zentrale_zusammenfuehren(aktuell, gesichert):
     neu.setdefault("eigene_apps", [])
     if not isinstance(neu["zentrale"], dict) or not isinstance(neu["apps"], dict):
         raise SicherungFehler("Die Einstellungen der Zentrale in der Sicherung sind beschädigt.")
+    # Konten kommen aus der Sicherung (z. B. nach einem SD-Karten-Defekt).
+    # Hat die Sicherung keine mit Admin (ältere Fassung), bleiben die von hier,
+    # damit sich niemand aussperrt.
+    gesicherte = neu.get("konten") if isinstance(neu.get("konten"), list) else []
+    if not any(isinstance(k, dict) and k.get("rolle") == "admin" and k.get("passwort") and not k.get("gesperrt")
+               for k in gesicherte):
+        neu["konten"] = copy.deepcopy(aktuell.get("konten", []))
     for schluessel in ZENTRALE_BLEIBT:
         if schluessel in aktuell.get("zentrale", {}):
             neu["zentrale"][schluessel] = aktuell["zentrale"][schluessel]

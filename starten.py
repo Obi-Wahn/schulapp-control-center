@@ -3,7 +3,7 @@
     python3 starten.py                 starten und die Verwaltung im Browser öffnen
     python3 starten.py --port 8071     anderer Port (Standard: 8000 bzw. zentrale-einstellungen.json)
     python3 starten.py --kein-browser  keinen Browser öffnen
-    python3 starten.py --passwort      Passwort der Verwaltung im Terminal festlegen (z. B. am
+    python3 starten.py --passwort      Passwort des Admin-Kontos im Terminal festlegen (z. B. am
                                        Raspberry Pi ohne Bildschirm) und beenden
     python3 starten.py --verwaltung-im-netz
                                        Verwaltung dauerhaft auch an anderen Geräten im Schulnetz
@@ -34,9 +34,9 @@ from zentrale.mitbeenden import Mitbeenden  # noqa: E402
 
 
 def passwort_festlegen(zentrale, eingabe=None):
-    """Fragt das Passwort der Verwaltung im Terminal ab. Gibt True zurück, wenn es gesetzt ist."""
+    """Fragt das Passwort des Admin-Kontos im Terminal ab. Gibt True zurück, wenn es gesetzt ist."""
     eingabe = eingabe or getpass.getpass
-    print(f"\n  Neues Passwort für die Verwaltung (mindestens {MIN_LAENGE} Zeichen).")
+    print(f"\n  Neues Passwort für das Admin-Konto der Verwaltung (mindestens {MIN_LAENGE} Zeichen).")
     print("  Beim Tippen erscheint nichts, das ist so gewollt.\n")
     for _ in range(3):
         try:
@@ -49,11 +49,11 @@ def passwort_festlegen(zentrale, eingabe=None):
             print("  Die beiden Eingaben sind verschieden. Bitte noch einmal.\n")
             continue
         try:
-            zentrale.konto.passwort_setzen(erstes)
+            benutzername = zentrale.konto.passwort_setzen(erstes)
         except ValueError as fehler:
             print(f"  {fehler}\n")
             continue
-        print("  Das Passwort ist gespeichert.\n")
+        print(f"  Das Passwort ist gespeichert. Anmelden mit dem Benutzernamen „{benutzername}“.\n")
         return True
     print("  Das Passwort bleibt unverändert.")
     return False
