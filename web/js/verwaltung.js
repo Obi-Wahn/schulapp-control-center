@@ -1923,7 +1923,7 @@
         el('p', { klasse: 'zeile', text: `Klasse ${k.name}` }),
         el('p', { klasse: 'zeile', text: 'Dein Code:' }),
         el('div', { klasse: 'pin', text: karte.pin }),
-        el('p', { klasse: 'wo', text: `Karte scannen, oder ${basis.replace(/\/$/, '')} öffnen, Klassencode ${k.code} eintippen und Namen antippen.` })));
+        el('p', { klasse: 'wo', text: `Karte scannen. Oder: ${basis.replace(/\/$/, '')} öffnen, Klassencode ${k.code} eintippen, Namen antippen und deinen Code eingeben.` })));
   }
 
   function zeigeKarten(k, karten) {
