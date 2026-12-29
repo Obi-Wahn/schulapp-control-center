@@ -469,6 +469,8 @@ body.lehrkraft .nur-admin { display: none !important; }
 @media (max-width: 640px) { .konto-neu-felder { grid-template-columns: 1fr; } }
 #konto-neu-formular { padding: 0; }
 #kinder-formular { padding: 0; }
+.kinder-import-zeile { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kinder-import-zeile button { margin-left: auto; }
 
 /* ---------- Klassen ---------- */
 
@@ -495,7 +497,7 @@ body.lehrkraft .nur-admin { display: none !important; }
 .kind-zeile strong { min-width: 8em; }
 .kind-zeile .knoepfe { margin-left: auto; display: flex; gap: 6px; }
 .kind-zeile .punkt-an { color: var(--gut, #2e7d4f); }
-#kinder-namen { width: 100%; min-height: 7em; font: inherit; }
+#kinder-namen { width: 100%; min-height: 9em; font: inherit; }
 .karten-vorschau { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; max-height: 55vh; overflow: auto; margin: 10px 0; }
 .anmeldekarte { display: flex; gap: 12px; align-items: center; border: 1.5px dashed #888; border-radius: 10px; padding: 10px 12px;
   background: #fff; color: #111; break-inside: avoid; page-break-inside: avoid; }

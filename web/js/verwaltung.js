@@ -1816,6 +1816,7 @@
     kinderKlasseId = k.id;
     $('kinder-namen').value = '';
     $('kinder-meldung').classList.add('versteckt');
+    $('kinder-import-hinweis').classList.add('versteckt');
     kinderZeichnen();
     $('kinder-dialog').showModal();
   }
@@ -1865,7 +1866,35 @@
     e.preventDefault();
     $('kinder-meldung').classList.add('versteckt');
     const k = kinderKlasse();
-    if (k && await kinderKarten(`/api/klassen/${k.id}/kinder`, k, { namen: $('kinder-namen').value })) $('kinder-namen').value = '';
+    if (k && await kinderKarten(`/api/klassen/${k.id}/kinder`, k, { namen: $('kinder-namen').value })) {
+      $('kinder-namen').value = '';
+      $('kinder-import-hinweis').classList.add('versteckt');
+    }
+  });
+  // Namen aus einer Datei: landen erst im Textfeld, die Lehrkraft prüft und drückt „Hinzufügen“
+  $('kinder-datei-knopf').addEventListener('click', () => $('kinder-datei').click());
+  $('kinder-datei').addEventListener('change', async (e) => {
+    const datei = e.target.files[0];
+    e.target.value = '';
+    if (!datei) return;
+    const hinweis = $('kinder-import-hinweis');
+    if (datei.size > 200000) {
+      hinweis.textContent = 'Die Datei ist zu groß für eine Namensliste.';
+      hinweis.classList.remove('versteckt');
+      return;
+    }
+    const k = kinderKlasse();
+    const schon = [...(k ? (k.kinder || []).map((x) => x.name) : []),
+      ...$('kinder-namen').value.split('\n').map((z) => z.trim()).filter(Boolean)];
+    const ergebnis = ZentraleNamen.lesen(ZentraleNamen.dekodieren(new Uint8Array(await datei.arrayBuffer())), schon);
+    if (ergebnis.namen.length) {
+      const bisher = $('kinder-namen').value.trim();
+      $('kinder-namen').value = (bisher ? bisher + '\n' : '') + ergebnis.namen.join('\n');
+    }
+    hinweis.textContent = ergebnis.namen.length
+      ? `${ergebnis.namen.length} Namen aus „${datei.name}“ übernommen. ${ergebnis.hinweis} Bitte prüfen und dann „Hinzufügen“ drücken.`.replace(/\s+/g, ' ')
+      : ergebnis.hinweis;
+    hinweis.classList.remove('versteckt');
   });
   $('kinder-alle-codes').addEventListener('click', () => {
     const k = kinderKlasse();
