@@ -3257,6 +3257,53 @@ class KlassenSicherungTest(unittest.TestCase):
         # Die Datei rührt die Zentrale dann nicht an, das macht die App
         self.assertTrue(os.path.exists(os.path.join(self.nw_ordner, "netzwerkstatt-klassen", kid + ".json")))
 
+    def test_konto_geloescht_wettbewerbe_an_admin(self):
+        """Läuft der Coding-Wettbewerb nicht, ändert die Zentrale seine Datenbank selbst."""
+        import sqlite3
+        wb = os.path.join(self.tmp, "wb")
+        os.makedirs(os.path.join(wb, "data"))
+        alte_ordner = self.z.ordner
+        self.z.ordner = lambda app: wb if app["id"] == "challenge-plattform" else alte_ordner(app)
+        db = sqlite3.connect(os.path.join(wb, "data", "challenge.db"))
+        db.executescript("""
+            CREATE TABLE beteiligungen (id INTEGER PRIMARY KEY, challenge_id INTEGER, konto TEXT, besitzer BOOLEAN);
+            CREATE TABLE lehrkraefte (konto TEXT PRIMARY KEY, name TEXT);
+        """)
+        m, a, b = self.mueller["id"], self.admin["id"], self.becker["id"]
+        db.executemany("INSERT INTO beteiligungen (challenge_id, konto, besitzer) VALUES (?, ?, ?)", [
+            (1, m, 1),             # eigener Wettbewerb
+            (2, m, 1), (2, a, 0),  # eigener, mit dem Admin geteilt
+            (3, b, 1), (3, m, 0),  # Beckers, von Frau Müller mitbetreut
+        ])
+        db.executemany("INSERT INTO lehrkraefte VALUES (?, ?)", [(m, "Frau Müller"), (b, "Herr Becker")])
+        db.commit()
+        db.close()
+        self.assertEqual(klassensicherung.konto_uebergeben(self.z, m, a), [])
+        db = sqlite3.connect(os.path.join(wb, "data", "challenge.db"))
+        self.assertEqual(sorted(db.execute("SELECT challenge_id, konto, besitzer FROM beteiligungen")),
+                         [(1, a, 1), (2, a, 1), (3, b, 1)])
+        self.assertEqual([z[0] for z in db.execute("SELECT konto FROM lehrkraefte")], [b])
+        db.close()
+
+    def test_konto_geloescht_wettbewerb_laeuft(self):
+        """Läuft er, schickt die Zentrale einen Einmal-Schlüssel mit Rolle „konto-uebergeben“."""
+        wb = os.path.join(self.tmp, "wb")
+        os.makedirs(wb)
+        alte_ordner = self.z.ordner
+        self.z.ordner = lambda app: wb if app["id"] == "challenge-plattform" else alte_ordner(app)
+        aufrufe = []
+
+        def aufruf(z, app, port, pfad, rolle, klasse=None, **mehr):
+            aufrufe.append((app["id"], pfad, rolle, mehr))
+            return {"ok": True}
+
+        self.z.prozesse.laeuft = lambda app_id: app_id == "challenge-plattform"
+        with mock.patch.object(klassensicherung, "_laeuft", lambda z, app: 8200 if app["id"] == "challenge-plattform" else None), \
+                mock.patch.object(klassensicherung, "_aufruf", aufruf):
+            klassensicherung.konto_uebergeben(self.z, self.mueller["id"], self.admin["id"])
+        self.assertIn(("challenge-plattform", "/api/zentrale/konto", "konto-uebergeben",
+                       {"kennung": self.mueller["id"], "an": self.admin["id"]}), aufrufe)
+
     def test_konto_geloescht_zeitstrahlen_an_admin(self):
         eigene = os.path.join(self.zs_ordner, "daten", "lehrkraefte")
         for konto, namen in ((self.mueller["id"], ["luthers-weg.json", "_reihenfolge.json"]), (self.admin["id"], ["luthers-weg.json"])):
