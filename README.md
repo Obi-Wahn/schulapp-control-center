@@ -160,9 +160,9 @@ Unter **⋯ Mehr → Kinder und Anmeldekarten …** trägt eine Lehrkraft der Kl
 
 Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten.
 
-### Apps mit Klassen (NetzWerkstatt)
+### Apps mit Klassen (NetzWerkstatt, Zeitstrahl-Werkstatt)
 
-Die **NetzWerkstatt ab v0.12** kennt die Klassen der Zentrale. Wer sie aus der Zentrale öffnet, kommt dort schon angemeldet an. Andere Apps folgen nach und nach; bis dahin öffnen sie sich wie bisher.
+Die **NetzWerkstatt ab v0.12** und die **Zeitstrahl-Werkstatt** (aktueller Stand) kennen die Klassen der Zentrale. Wer sie aus der Zentrale öffnet, kommt dort schon angemeldet an. Andere Apps folgen nach und nach; bis dahin öffnen sie sich wie bisher.
 
 - **Lehrkräfte:** **🔑 Admin-Bereich** an der Karte öffnet die Lehrkraft-Ansicht ohne Passwort. Oben steht eine Auswahl mit den eigenen Klassen. Jede Klasse hat in der NetzWerkstatt ihre eigenen Schüler, Arbeiten, Freischaltungen und eigenen Aufgaben (**In andere Klasse kopieren** übernimmt eine eigene Aufgabe). Mehrere Klassen können gleichzeitig arbeiten. Klassen anlegen und umbenennen geht nur in der Zentrale.
 - **Kinder:** Die Kachel führt über die Zentrale in die App. Hat die Klasse eine Kinderliste, ist das Kind dort sofort angemeldet. Ohne Kinderliste fällt nur der Raumcode weg: Name und eigener vierstelliger Code wie bisher.
@@ -171,6 +171,14 @@ Die **NetzWerkstatt ab v0.12** kennt die Klassen der Zentrale. Wer sie aus der Z
 - **So funktioniert es:** Die Zentrale gibt der App beim Start ein Geheimnis mit. Beim Öffnen hängt sie einen damit unterschriebenen **Einmal-Schlüssel** an die Adresse. Er sagt, wer kommt und für welche Klassen, gilt eine Minute und nur einmal. Das Geheimnis liegt in `zentrale-geheimnis` neben den Einstellungen, nicht in der Sicherung. Auf einem neuen Gerät entsteht ein neues; die Apps bekommen es beim nächsten Start.
 - **Nach dem Update:** Die NetzWerkstatt einmal neu starten (**Neu starten** an der Karte), damit sie das Geheimnis bekommt. Bis dahin öffnet sie sich wie bisher mit Passwort.
 - **Daten:** Jede Klasse hat eine eigene Datei im Ordner `netzwerkstatt-klassen` der NetzWerkstatt. Sicherung und Updates berücksichtigen ihn.
+
+In der **Zeitstrahl-Werkstatt**:
+
+- **Lehrkräfte** haben eigene Zeitstrahlen, die nur sie sehen. Oben wählen sie die Klasse: Thema, Kategorien, der freigegebene Zeitstrahl und die Schüler-Zeitstrahlen gehören zur Klasse.
+- **Kinder** einer Klasse mit Kinderliste sind sofort angemeldet. Die Gruppe tippt ihre Mitglieder aus der Namensliste an und findet ihre Zeitstrahlen unter **Eure Zeitstrahlen**, ohne Code, auch auf einem anderen iPad. Ohne Kinderliste bleibt es beim Code, aber nur innerhalb der Klasse.
+- **Admins** sehen alle Klassen und **Bisherige Daten**. Beim ersten Öffnen als Admin kopiert die Werkstatt die bisherigen Zeitstrahlen einmal in das Admin-Konto. Das Passwort der Werkstatt bleibt der Notzugang.
+- **Nach dem Update:** die Zeitstrahl-Werkstatt einmal neu starten, damit sie das Geheimnis bekommt.
+- **Daten:** `daten/klassen/<Klasse>` und `daten/lehrkraefte/<Konto>` in der Werkstatt, beides in der Sicherung. Tageskopien liegen unter `daten/sicherungen` und bleiben wie bisher draußen.
 
 ## Sicherung und Wiederherstellung
 

@@ -210,6 +210,12 @@ APPS = [
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/lehrkraft",
         "admin": {"pfad": "/lehrkraft", "hinweis": "An diesem PC ohne Passwort, an anderen Geräten mit dem Passwort aus den Einstellungen."},
+        # Neuere Fassungen: Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel angemeldet an,
+        # jede Klasse hat einen eigenen Ordner (daten/klassen), jede Lehrkraft eigene Zeitstrahlen
+        # (daten/lehrkraefte). Der Schlüssel eines Kindes bringt die Namensliste der Klasse mit,
+        # damit die Gruppe sich daraus zusammenstellt.
+        "zentrale_anmeldung": {"app": "zeitstrahl-werkstatt", "umgebung": "ZEITSTRAHL_ZENTRALE_SCHLUESSEL",
+                               "lehrkraft": "/zentrale.html", "schueler": "/zentrale.html", "namensliste": True},
         "update": "zweig",
         "geschuetzt": ["daten", "einstellungen.txt"],
         # daten/sicherungen sind die eigenen Tageskopien der Werkstatt

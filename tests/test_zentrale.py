@@ -1474,7 +1474,10 @@ class EinmalschluesselTest(unittest.TestCase):
         self.assertIn("zentrale-geheimnis", server.SELBST["geschuetzt"])
         # Beim Start bekommt nur die NetzWerkstatt ihr Geheimnis
         self.assertEqual(self.z._app_umgebung(self.nw), {"NETZWERKSTATT_ZENTRALE_SCHLUESSEL": g})
-        self.assertEqual(self.z._app_umgebung(self.z.app("zeitstrahl-werkstatt")), {})
+        zs = self.z.app("zeitstrahl-werkstatt")
+        self.assertEqual(self.z._app_umgebung(zs), {"ZEITSTRAHL_ZENTRALE_SCHLUESSEL": self.z.schluessel.geheimnis("zeitstrahl-werkstatt")})
+        self.assertNotEqual(self.z.schluessel.geheimnis("zeitstrahl-werkstatt"), g)
+        self.assertEqual(self.z._app_umgebung(self.z.app("scratch-anleitungen")), {})
         self.assertIn("netzwerkstatt-klassen", self.nw["sicherung"]["pfade"])
         self.assertIn("netzwerkstatt-klassen", self.nw["geschuetzt"])
 
@@ -1510,6 +1513,24 @@ class EinmalschluesselTest(unittest.TestCase):
         token = self.z.kinder.anmelden(self.k5a["code"], mia["id"], mia["pin"], "10.0.0.1")
         inhalt = self.lesen(self.z.schueler_ziel("netzwerkstatt", "pi.local", "", "10.0.0.1", token))
         self.assertEqual((inhalt["rolle"], inhalt["id"], inhalt["name"]), ("kind", mia["id"], "Mia"))
+
+    def test_namensliste(self):
+        # Die Zeitstrahl-Werkstatt bekommt im Schlüssel eines Kindes die Namensliste der Klasse
+        k = self.z.klassen.anlegen(self.mueller, "5b", ["netzwerkstatt", "zeitstrahl-werkstatt"])
+        ben, mia = self.z.kinder.hinzufuegen(self.mueller, k["id"], ["Ben", "Mia"])
+        token = self.z.kinder.anmelden(k["code"], mia["id"], mia["pin"], "10.0.0.1")
+        self.z.mit_schluessel = lambda app: 8400
+        ziel = self.z.schueler_ziel("zeitstrahl-werkstatt", "pi.local", "", "10.0.0.1", token)
+        self.assertTrue(ziel.startswith("http://pi.local:8400/zentrale.html#zentrale="))
+        inhalt = schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis("zeitstrahl-werkstatt"))
+        self.assertEqual((inhalt["app"], inhalt["rolle"], inhalt["name"]), ("zeitstrahl-werkstatt", "kind", "Mia"))
+        self.assertEqual(inhalt["kinder"], [{"id": ben["id"], "name": "Ben"}, {"id": mia["id"], "name": "Mia"}])
+        # Die NetzWerkstatt braucht die Liste nicht
+        inhalt = self.lesen(self.z.schueler_ziel("netzwerkstatt", "pi.local", "", "10.0.0.1", token))
+        self.assertNotIn("kinder", inhalt)
+        # Lehrkraft-Ansicht der Werkstatt
+        ziel = self.z.lehrkraft_ziel("zeitstrahl-werkstatt", self.mueller, "pi.local")
+        self.assertTrue(ziel.startswith("http://pi.local:8400/zentrale.html#zentrale="))
 
     def test_weiterleitung(self):
         port = freier_port()
