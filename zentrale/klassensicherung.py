@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import urllib.error
 import urllib.request
 import zipfile
@@ -349,14 +350,15 @@ def wiederherstellen(z, konto, pfad, klassen_ids):
 # ---------- Konto gelöscht: eigene Daten an den Nachfolger ----------
 
 def konto_uebergeben(z, alt, neu):
-    """Apps mit „konten_daten“ (Zeitstrahl-Werkstatt): die eigenen Daten von „alt“ gehen an „neu“.
+    """Die eigenen Daten von „alt“ gehen an „neu“: Zeitstrahlen („konten_daten“) und
+    Wettbewerbe („konten_datenbank“).
 
     Gibt Hinweise zurück (z. B. wenn eine App das noch nicht kann). Bricht nie ab: Das Konto
     ist in der Zentrale schon gelöscht."""
     hinweise = []
     for app in z.konfig.alle_apps():
         anmeldung = app.get("zentrale_anmeldung") or {}
-        if not anmeldung.get("konten_daten"):
+        if not anmeldung.get("konten_daten") and not anmeldung.get("konten_datenbank"):
             continue
         ordner = z.ordner(app)
         if not ordner or not os.path.isdir(ordner):
@@ -365,11 +367,48 @@ def konto_uebergeben(z, alt, neu):
         try:
             if port:
                 _aufruf(z, app, port, "/api/zentrale/konto", "konto-uebergeben", kennung=alt, an=neu)
+            elif anmeldung.get("konten_datenbank"):
+                _konto_datenbank_uebergeben(z, app, ordner, alt, neu)
             else:
                 _konto_dateien_uebergeben(app, ordner, alt, neu)
-        except (KlassenFehler, OSError) as fehler:
+        except (KlassenFehler, OSError, sqlite3.Error) as fehler:
             hinweise.append(str(fehler))
     return hinweise
+
+
+def _konto_datenbank_uebergeben(z, app, ordner, alt, neu):
+    """Wie der Coding-Wettbewerb es selbst täte (plattform/beteiligung.py), direkt in seiner
+    Datenbank: Eigene Wettbewerbe gehen an „neu“, Mitbetreuungen fallen weg."""
+    pfad = os.path.join(ordner, *app["zentrale_anmeldung"]["konten_datenbank"].split("/"))
+    adresse = einstellungen.wert_lesen(app, ordner, z.konfig, ("env", "DATABASE_URL"))
+    if adresse:
+        if not adresse.startswith("sqlite:///") or not os.path.isabs(adresse[len("sqlite:///"):]):
+            raise KlassenFehler(f"{app['name']}: Bitte einmal starten, dann gehen die Wettbewerbe "
+                                f"des Kontos an dich.")
+        pfad = adresse[len("sqlite:///"):]
+    if not os.path.isfile(pfad):
+        return
+    verbindung = sqlite3.connect(pfad, timeout=10)
+    try:
+        tabellen = {zeile[0] for zeile in verbindung.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "beteiligungen" not in tabellen:
+            return  # alte Fassung ohne Konten: nichts zu übergeben
+        with verbindung:
+            eintraege = verbindung.execute(
+                "SELECT id, challenge_id, besitzer FROM beteiligungen WHERE konto = ?", (alt,)).fetchall()
+            for nummer, wettbewerb, besitzer in eintraege:
+                schon = verbindung.execute("SELECT id FROM beteiligungen WHERE challenge_id = ? AND konto = ?",
+                                           (wettbewerb, neu)).fetchone()
+                if besitzer and not schon:
+                    verbindung.execute("UPDATE beteiligungen SET konto = ? WHERE id = ?", (neu, nummer))
+                    continue
+                if besitzer:
+                    verbindung.execute("UPDATE beteiligungen SET besitzer = 1 WHERE id = ?", (schon[0],))
+                verbindung.execute("DELETE FROM beteiligungen WHERE id = ?", (nummer,))
+            if "lehrkraefte" in tabellen:
+                verbindung.execute("DELETE FROM lehrkraefte WHERE konto = ?", (alt,))
+    finally:
+        verbindung.close()
 
 
 def _konto_dateien_uebergeben(app, ordner, alt, neu):

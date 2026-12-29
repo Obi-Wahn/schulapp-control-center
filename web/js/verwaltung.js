@@ -2157,7 +2157,7 @@
         () => kontoAktion(konto, 'bearbeiten', { gesperrt: !konto.gesperrt })));
       knoepfe.append(knopf('Löschen', async () => {
         const antwort = await kontoAktion(konto, 'entfernen', {},
-          `Das Konto „${konto.name}“ (${konto.benutzername}) löschen? Die Klassen und die eigenen Zeitstrahlen in der Zeitstrahl-Werkstatt gehen an dich.`);
+          `Das Konto „${konto.name}“ (${konto.benutzername}) löschen? Die Klassen, die eigenen Zeitstrahlen in der Zeitstrahl-Werkstatt und die eigenen Wettbewerbe im Coding-Wettbewerb gehen an dich.`);
         if (antwort && antwort.hinweise && antwort.hinweise.length) kontenMeldung(antwort.hinweise.join(' '));
       }, { klasse: 'klein gefahr' }));
     }
