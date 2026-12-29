@@ -195,6 +195,8 @@ class Zentrale:
             return None
         if klasse.get("kinder") and not (sitzung and sitzung[0]["id"] == klasse["id"]):
             return None  # erst anmelden
+        if not (app.get("zentrale_anmeldung") or {}).get("schueler"):
+            return self.adresse(app, host)  # die App kennt keine Kinder (Coding-Wettbewerb: Teams)
         port = self.mit_schluessel(app)
         if not port:
             return self.adresse(app, host)
@@ -211,6 +213,8 @@ class Zentrale:
         """„Alle abmelden“ an die Apps weitergeben, die Einmal-Schlüssel annehmen."""
         klasse = self.klassen.klasse(klassen_id)
         for app in self.konfig.alle_apps():
+            if not (app.get("zentrale_anmeldung") or {}).get("schueler"):
+                continue
             port = self.mit_schluessel(app)
             if port:
                 self.schluessel.abmelden(app, port, [{"id": klasse["id"], "name": klasse["name"]}])

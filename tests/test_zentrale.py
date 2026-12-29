@@ -1532,6 +1532,24 @@ class EinmalschluesselTest(unittest.TestCase):
         ziel = self.z.lehrkraft_ziel("zeitstrahl-werkstatt", self.mueller, "pi.local")
         self.assertTrue(ziel.startswith("http://pi.local:8400/zentrale.html#zentrale="))
 
+    def test_wettbewerb_lehrkraft_mit_konto_kinder_ohne_schluessel(self):
+        # Im Coding-Wettbewerb melden sich die Teams selbst an: Die Kachel führt ohne Schlüssel
+        # auf die Startseite, Lehrkräfte kommen mit ihrem Konto in die Verwaltung.
+        k = self.z.klassen.anlegen(self.mueller, "5c", ["challenge-plattform"])
+        self.z.mit_schluessel = lambda app: 8200
+        self.z.adresse = lambda app, host, art="schueler": f"http://{host}:8200/"
+        self.assertEqual(self.z.schueler_ziel("challenge-plattform", "pi.local", k["code"], "10.0.0.1"),
+                         "http://pi.local:8200/")
+        ziel = self.z.lehrkraft_ziel("challenge-plattform", self.mueller, "pi.local")
+        self.assertTrue(ziel.startswith("http://pi.local:8200/zentrale#zentrale="))
+        inhalt = schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis("challenge-plattform"))
+        self.assertEqual((inhalt["app"], inhalt["rolle"]), ("challenge-plattform", "lehrkraft"))
+        # „Alle abmelden“ geht nicht an den Wettbewerb
+        gesendet = []
+        self.z.schluessel.abmelden = lambda app, port, klassen: gesendet.append(app["id"])
+        self.z.apps_abmelden(k["id"])
+        self.assertNotIn("challenge-plattform", gesendet)
+
     def test_weiterleitung(self):
         port = freier_port()
         httpd = server.erstellen(self.z, port, "127.0.0.1")

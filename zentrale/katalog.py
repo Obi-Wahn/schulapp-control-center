@@ -139,6 +139,10 @@ APPS = [
         "pfad_schueler": "/",
         "pfad_lehrkraft": "/admin",
         "admin": {"pfad": "/admin", "hinweis": "Anmelden mit dem Admin-Passwort aus den Einstellungen."},
+        # Lehrkräfte kommen mit ihrem Konto an (eigene und geteilte Wettbewerbe). Kinder melden
+        # sich dort weiter selbst als Team an: kein Schlüssel für die Kachel („schueler“ fehlt).
+        "zentrale_anmeldung": {"app": "challenge-plattform", "umgebung": "WETTBEWERB_ZENTRALE_SCHLUESSEL",
+                               "lehrkraft": "/zentrale"},
         "update": "release",
         "geschuetzt": [".env", "data", "uploads", "logs", ".venv"],
         # Die Datenbank in data/ kopiert die Zentrale mit SQLite selbst, auch während die App läuft
