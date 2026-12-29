@@ -19,7 +19,7 @@ from http import cookies
 
 from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, zip_apps)
-from .konto import Konto
+from .konto import ADMIN, Konto, oeffentlich
 from .prozesse import VERDECKT, Prozesse
 
 COOKIE = "zentrale_sitzung"
@@ -170,7 +170,9 @@ class Zentrale:
 
     # ---------- Lehrkraft ----------
 
-    def uebersicht(self, host):
+    def uebersicht(self, host, konto=None):
+        """Alles für die Verwaltung. Eine Lehrkraft sieht nur, was sie braucht."""
+        admin = konto is None or konto["rolle"] == ADMIN
         apps, ports = [], {}
         for app in self.konfig.alle_apps():
             ordner = self.ordner(app)
@@ -188,12 +190,16 @@ class Zentrale:
                 "version": self.versionen.get(app["id"]),
                 "auftrag": self.auftraege.get(app["id"]),
                 "hat_einstellungen": bool(app.get("felder")) or app["eigene"],
-                "hat_passwort": bool(app.get("passwort_datei")),
+                "hat_passwort": bool(app.get("passwort_datei")) and (admin or bool(werte.get("passwort_fuer_lehrkraefte"))),
+                "passwort_fuer_lehrkraefte": bool(werte.get("passwort_fuer_lehrkraefte")),
                 "kann_aktualisieren": bool(app.get("repo") and app.get("update")),
                 "zip": bool(app.get("zip")),
             }
             if installiert and app.get("eigene") and app.get("release"):
-                eintrag["pin"] = True  # Knopf „Lehrer-PIN“
+                if admin:
+                    eintrag["pin"] = True  # Knopf „Lehrer-PIN“
+                elif werte.get("passwort_fuer_lehrkraefte"):
+                    eintrag["hat_passwort"] = True  # PIN zeigen, aber nicht zurücksetzen
             if installiert:
                 eintrag["url_schueler"] = self.adresse(app, host)
                 eintrag["url_lehrkraft"] = self.adresse(app, host, "lehrkraft")
@@ -208,11 +214,16 @@ class Zentrale:
         z = self.konfig.zentrale
         uebernommen = [self.konfig.app(a)["name"] for a in self.prozesse.uebernommen
                        if self.konfig.app(a) and self.prozesse.laeuft(a)]
+        system_info = self.system_info()
+        if not admin:
+            uebernommen = []
+            system_info = {"verfuegbar": False, "systemupdate": False, "geraet": system_info.get("geraet")}
         return {
+            "ich": oeffentlich(konto) if konto else None,
             "uebernommen": uebernommen,
             "mitbeenden": bool(self.prozesse.mitbeenden and self.prozesse.mitbeenden.aktiv),
             "laufend": sum(1 for a in list(self.prozesse.laufend) if self.prozesse.laeuft(a)),
-            "system": self.system_info(),
+            "system": system_info,
             "pruefung": dict(self.pruefung),
             "selbst": {"version": self.selbst_version, "auftrag": self.auftraege.get(SELBST_AUFTRAG),
                        "kann_aktualisieren": bool(self.beenden_ausloesen),
@@ -439,6 +450,8 @@ class Zentrale:
             extra["sichtbar"] = bool(daten["sichtbar"])
         if "mitstarten" in daten and app["art"] == "server":
             extra["mitstarten"] = bool(daten["mitstarten"])
+        if "passwort_fuer_lehrkraefte" in daten:
+            extra["passwort_fuer_lehrkraefte"] = bool(daten["passwort_fuer_lehrkraefte"])
         if extra:
             self.konfig.app_setzen(app_id, **extra)
         if daten.get("werte"):
@@ -657,8 +670,6 @@ class Zentrale:
             werte["reihenfolge"] = [str(x) for x in daten["reihenfolge"]][:100]
         if werte:
             self.konfig.zentrale_setzen(**werte)
-        if daten.get("neues_passwort"):
-            self.konto.passwort_setzen(daten["neues_passwort"])
 
     def alle_stoppen(self):
         return self.prozesse.alle_stoppen()
@@ -1012,6 +1023,28 @@ AKTIONEN = {
 }
 
 
+# Was eine Lehrkraft (Rolle „lehrkraft“) in der Verwaltung darf. Alles andere
+# nur ein Admin. Geprüft wird bei jeder Anfrage, nicht nur in der Oberfläche.
+LEHRKRAFT_DARF = {
+    "GET": (r"/api/verwaltung", r"/api/zustand", r"/api/ich", r"/api/apps/[a-z0-9-]+/passwort"),
+    "POST": (r"/api/abmelden", r"/api/ich", r"/api/ich/passwort", r"/api/alle-zeigen",
+             r"/api/apps/[a-z0-9-]+/starten", r"/api/profile/[a-z0-9-]+/anwenden"),
+}
+# Solange ein Startpasswort gilt, nur das eigene Passwort ändern oder abmelden
+MUSS_AENDERN_DARF = {("GET", "/api/ich"), ("POST", "/api/ich/passwort"), ("POST", "/api/abmelden")}
+
+
+def darf(konto, methode, pfad):
+    """None, wenn das Konto die Anfrage stellen darf, sonst der Grund."""
+    if konto.get("muss_aendern") and (methode, pfad) not in MUSS_AENDERN_DARF:
+        return "Bitte zuerst ein eigenes Passwort festlegen."
+    if konto["rolle"] == ADMIN:
+        return None
+    if any(re.fullmatch(muster, pfad) for muster in LEHRKRAFT_DARF.get(methode, ())):
+        return None
+    return "Das darf nur ein Admin der Zentrale."
+
+
 class Anfrage(http.server.BaseHTTPRequestHandler):
     zentrale = None  # wird in erstellen() gesetzt
     server_version = "Schulapp-Zentrale"
@@ -1134,8 +1167,30 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
     def verwaltung_erlaubt(self):
         return self.lokal or self.zentrale.konfig.zentrale.get("verwaltung_im_netz", False)
 
+    def ich(self):
+        """Das angemeldete Konto, oder None."""
+        if not self.verwaltung_erlaubt():
+            return None
+        return self.zentrale.konto.gueltig(self.sitzung())
+
     def angemeldet(self):
-        return self.verwaltung_erlaubt() and self.zentrale.konto.gueltig(self.sitzung())
+        return self.ich() is not None
+
+    def ist_admin(self):
+        konto = self.ich()
+        return bool(konto and konto["rolle"] == ADMIN and not konto.get("muss_aendern"))
+
+    def verboten(self, methode, pfad):
+        """Antwortet 401/403 und gibt True zurück, wenn das Konto das nicht darf."""
+        konto = self.ich()
+        if not konto:
+            self.fehler(401, "Bitte anmelden.")
+            return True
+        grund = darf(konto, methode, pfad)
+        if grund:
+            self.fehler(403, grund)
+            return True
+        return False
 
     def koerper(self):
         laenge = int(self.headers.get("Content-Length") or 0)
@@ -1168,17 +1223,22 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if not z.konto.eingerichtet:
                 seite = "einrichten.html" if self.lokal else "nur-am-lehrer-pc.html"
                 return self.datei(os.path.join(z.web, seite))
-            if not self.angemeldet():
+            konto = self.ich()
+            if not konto:
                 return self.datei(os.path.join(z.web, "anmelden.html"))
+            if konto.get("muss_aendern"):
+                return self.datei(os.path.join(z.web, "passwort-aendern.html"))
             return self.datei(os.path.join(z.web, "verwaltung.html"))
         m = re.match(r"^/apps/([a-z0-9-]+)(/.*)?$", pfad)
         if m:
             if not m.group(2):
                 return self.umleiten(f"/apps/{m.group(1)}/")
             return self.app_datei(z.statische_datei(m.group(1), m.group(2)))
+        if pfad == "/api/anmelde-info":
+            return self.senden(200, {"umzug": z.konto.umzug_hinweis} if self.verwaltung_erlaubt() else {})
         if pfad.startswith("/api/"):
-            if not self.angemeldet():
-                return self.fehler(401, "Bitte anmelden.")
+            if self.verboten("GET", pfad):
+                return None
             return self.api_get(pfad)
         if re.match(r"^/(css|js|bilder)/[\w.\-/]+$", pfad) or pfad == "/favicon.svg":
             return self.datei(_sicher_im_ordner(z.web, pfad))
@@ -1188,7 +1248,11 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         z = self.zentrale
         try:
             if pfad == "/api/verwaltung":
-                return self.senden(200, z.uebersicht(self.host))
+                return self.senden(200, z.uebersicht(self.host, self.ich()))
+            if pfad == "/api/ich":
+                return self.senden(200, oeffentlich(self.ich()))
+            if pfad == "/api/konten":
+                return self.senden(200, {"konten": z.konto.uebersicht(), "ich": self.ich()["id"]})
             if pfad == "/api/zustand":
                 return self.senden(200, z.geraet_zustand())
             if pfad == "/api/systemupdate":
@@ -1208,6 +1272,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 if m.group(2) == "pin":
                     return self.senden(200, z.pin_info(m.group(1)))
                 if m.group(2) == "passwort":
+                    if not self.ist_admin() and not z.konfig.app_werte(m.group(1)).get("passwort_fuer_lehrkraefte"):
+                        return self.fehler(403, "Dieses Passwort sieht nur ein Admin der Zentrale.")
                     return self.senden(200, {"passwort": z.app_passwort(m.group(1))})
                 return self.senden(200, z.einstellungen_lesen(m.group(1)))
         except LookupError as fehler:
@@ -1256,14 +1322,35 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         try:
             if pfad == "/api/einrichten":
                 if z.konto.eingerichtet or not self.lokal:
-                    return self.fehler(403, "Das Passwort ist schon festgelegt.")
-                z.konto.passwort_setzen(daten.get("passwort", ""))
-                return self.senden(200, {"ok": True}, kopf=self.keks_setzen(z.konto.sitzung_neu()))
+                    return self.fehler(403, "Die Zentrale ist schon eingerichtet.")
+                konto_id = z.konto.einrichten(daten.get("name"), daten.get("benutzername"), daten.get("passwort", ""))
+                return self.senden(200, {"ok": True}, kopf=self.keks_setzen(z.konto.sitzung_neu(konto_id)))
             if pfad == "/api/anmelden":
-                token = z.konto.anmelden(daten.get("passwort", ""), self.client_address[0])
+                token = z.konto.anmelden(daten.get("passwort", ""), self.client_address[0], daten.get("benutzername"))
                 return self.senden(200, {"ok": True}, kopf=self.keks_setzen(token))
-            if not self.angemeldet():
-                return self.fehler(401, "Bitte anmelden.")
+            if self.verboten("POST", pfad):
+                return None
+            ich = self.ich()
+            if pfad == "/api/ich":
+                z.konto.eigener_name(ich["id"], daten.get("name"))
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/ich/passwort":
+                z.konto.eigenes_passwort(ich["id"], daten.get("neues", ""), daten.get("altes"), token=self.sitzung())
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/konten":
+                konto_id, start = z.konto.anlegen(daten.get("name"), daten.get("benutzername"),
+                                                  daten.get("rolle") or "lehrkraft")
+                return self.senden(200, {"id": konto_id, "startpasswort": start})
+            m = re.match(r"^/api/konten/([0-9a-f]+)/(bearbeiten|zuruecksetzen|entfernen)$", pfad)
+            if m:
+                konto_id, aktion = m.groups()
+                if aktion == "zuruecksetzen":
+                    return self.senden(200, {"startpasswort": z.konto.zuruecksetzen(konto_id)})
+                if aktion == "entfernen":
+                    z.konto.entfernen(konto_id, ich["id"])
+                    return self.senden(200, {"ok": True})
+                felder = {k: daten[k] for k in ("name", "benutzername", "rolle", "gesperrt") if k in daten}
+                return self.senden(200, z.konto.bearbeiten(konto_id, ich["id"], **felder))
             if pfad == "/api/abmelden":
                 z.konto.abmelden(self.sitzung())
                 return self.senden(200, {"ok": True}, kopf={"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
@@ -1325,6 +1412,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 else:
                     return self.fehler(404, "Unbekannte Aktion.")
                 return self.senden(200, {"ok": True})
+        except PermissionError as fehler:
+            return self.fehler(403, str(fehler))
         except LookupError as fehler:
             return self.fehler(404, str(fehler))
         except ValueError as fehler:
@@ -1338,9 +1427,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             laenge = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return self.fehler(400, "Ungültige Anfrage.")
-        if not self.angemeldet():
+        if self.verboten("POST", urllib.parse.urlsplit(self.path).path):
             self.close_connection = True
-            return self.fehler(401, "Bitte anmelden.")
+            return None
         try:
             if zip_app:
                 name = urllib.parse.unquote(self.headers.get("X-Dateiname") or "")

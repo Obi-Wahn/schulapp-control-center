@@ -1220,21 +1220,23 @@ class StartoptionenTest(unittest.TestCase):
 
     def test_passwort_festlegen(self):
         with mock.patch("sys.stdout", new=io.StringIO()):
-            ok = self.starten.passwort_festlegen(self.zentrale, self.eingaben("geheim1", "geheim1"))
+            ok = self.starten.passwort_festlegen(self.zentrale, self.eingaben("geheim12", "geheim12"))
         self.assertTrue(ok)
         self.assertTrue(self.zentrale.konto.eingerichtet)
-        self.assertTrue(konto.hash_pruefen("geheim1", self.zentrale.konfig.zentrale["passwort"]))
+        admin = self.zentrale.konfig.daten["konten"][0]
+        self.assertEqual((admin["benutzername"], admin["rolle"]), ("admin", "admin"))
+        self.assertTrue(konto.hash_pruefen("geheim12", admin["passwort"]))
 
     def test_passwort_verschieden_oder_zu_kurz(self):
         with mock.patch("sys.stdout", new=io.StringIO()):
             ok = self.starten.passwort_festlegen(
-                self.zentrale, self.eingaben("geheim1", "geheim2", "kurz", "kurz", "x", "y"))
+                self.zentrale, self.eingaben("geheim12", "geheim22", "kurz", "kurz", "x", "y"))
         self.assertFalse(ok)
         self.assertFalse(self.zentrale.konto.eingerichtet)
 
     def test_kommandozeile(self):
         with mock.patch.object(self.starten.server, "Zentrale", return_value=self.zentrale), \
-                mock.patch.object(self.starten.getpass, "getpass", side_effect=["geheim1", "geheim1"]), \
+                mock.patch.object(self.starten.getpass, "getpass", side_effect=["geheim12", "geheim12"]), \
                 mock.patch("sys.stdout", new=io.StringIO()):
             with self.assertRaises(SystemExit) as ende:
                 self.starten.main(["--passwort", "--verwaltung-im-netz"])
@@ -1245,22 +1247,131 @@ class StartoptionenTest(unittest.TestCase):
 
 class KontoTest(unittest.TestCase):
     def test_hash(self):
-        h = konto.hash_bilden("geheim1")
-        self.assertTrue(konto.hash_pruefen("geheim1", h))
-        self.assertFalse(konto.hash_pruefen("geheim2", h))
+        h = konto.hash_bilden("geheim12")
+        self.assertTrue(konto.hash_pruefen("geheim12", h))
+        self.assertFalse(konto.hash_pruefen("geheim22", h))
         self.assertFalse(konto.hash_pruefen("x", "kaputt"))
 
     def test_sperre_nach_fehlversuchen(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         k = konto.Konto(konfig.Konfig(os.path.join(tmp, "z.json")))
-        k.passwort_setzen("geheim1")
+        k.passwort_setzen("geheim12")
         for _ in range(konto.SPERRE_VERSUCHE):
             with self.assertRaises(ValueError):
                 k.anmelden("falsch", "1.2.3.4")
         with self.assertRaisesRegex(ValueError, "warten"):
-            k.anmelden("geheim1", "1.2.3.4")
-        self.assertTrue(k.gueltig(k.anmelden("geheim1", "5.6.7.8")))
+            k.anmelden("geheim12", "1.2.3.4")
+        self.assertTrue(k.gueltig(k.anmelden("geheim12", "5.6.7.8")))
+
+
+class KontenTest(unittest.TestCase):
+    """Konten der Lehrkräfte: anlegen, Rollen, Startpasswort, Umzug vom Einzelpasswort."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.pfad = os.path.join(self.tmp, "z.json")
+
+    def neu(self):
+        return konto.Konto(konfig.Konfig(self.pfad))
+
+    def test_umzug_vom_einzelpasswort(self):
+        with open(self.pfad, "w", encoding="utf-8") as d:
+            json.dump({"zentrale": {"name": "Schule", "passwort": konto.hash_bilden("altes-pw1")}}, d)
+        k = self.neu()
+        self.assertTrue(k.eingerichtet)
+        self.assertTrue(k.umzug_hinweis)
+        with open(self.pfad, encoding="utf-8") as d:
+            gespeichert = json.load(d)
+        self.assertNotIn("passwort", gespeichert["zentrale"])
+        self.assertEqual([(x["benutzername"], x["rolle"]) for x in gespeichert["konten"]], [("admin", "admin")])
+        # Anmelden mit „admin“ und dem bisherigen Passwort, bei nur einem Konto auch ohne Namen
+        self.assertTrue(k.gueltig(k.anmelden("altes-pw1", "1.1.1.1", "Admin")))
+        self.assertTrue(k.gueltig(k.anmelden("altes-pw1", "1.1.1.1")))
+        self.assertFalse(k.umzug_hinweis)
+        # Zweites Laden zieht nicht noch einmal um
+        self.assertEqual(len(self.neu().liste), 1)
+
+    def test_lehrkraft_anlegen_und_startpasswort(self):
+        k = self.neu()
+        admin = k.einrichten("Herr Henze", "henze", "geheim12")
+        kid, start = k.anlegen("Frau Müller", "Mueller")
+        self.assertRegex(start, r"^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$")
+        with self.assertRaisesRegex(ValueError, "gibt es schon"):
+            k.anlegen("Noch eine", "mueller")
+        with self.assertRaisesRegex(ValueError, "Benutzername"):
+            k.anlegen("X", "Ä b")
+        with self.assertRaisesRegex(ValueError, "stimmt nicht"):
+            k.anmelden("falsch123", "2.2.2.2", "mueller")
+        with self.assertRaisesRegex(ValueError, "stimmt nicht"):
+            k.anmelden("falsch123", "2.2.2.2", "gibtsnicht")
+        token = k.anmelden(start, "2.2.2.2", "mueller")
+        ich = k.gueltig(token)
+        self.assertEqual((ich["name"], ich["rolle"], ich["muss_aendern"]), ("Frau Müller", "lehrkraft", True))
+        # Eigenes Passwort: altes nicht nötig, solange das Startpasswort gilt; zu kurz geht nicht
+        with self.assertRaisesRegex(ValueError, "mindestens"):
+            k.eigenes_passwort(kid, "kurz", token=token)
+        zweites = k.anmelden(start, "3.3.3.3", "mueller")
+        k.eigenes_passwort(kid, "mein-pw-123", token=token)
+        self.assertNotIn("muss_aendern", k.konto(kid))
+        self.assertTrue(k.gueltig(token))      # diese Sitzung bleibt
+        self.assertIsNone(k.gueltig(zweites))  # andere Geräte sind abgemeldet
+        with self.assertRaisesRegex(ValueError, "bisherige"):
+            k.eigenes_passwort(kid, "noch-ein-pw", altes="falsch")
+        k.eigenes_passwort(kid, "noch-ein-pw", altes="mein-pw-123")
+        # Zurücksetzen: neues Startpasswort, alle Sitzungen weg
+        start2 = k.zuruecksetzen(kid)
+        self.assertIsNone(k.gueltig(token))
+        self.assertTrue(k.konto(kid)["muss_aendern"])
+        self.assertTrue(k.gueltig(k.anmelden(start2, "2.2.2.2", "mueller")))
+        self.assertTrue(k.gueltig(k.sitzung_neu(admin)))
+
+    def test_letzter_admin_und_sperren(self):
+        k = self.neu()
+        admin = k.einrichten("Admin", "admin", "geheim12")
+        kid, start = k.anlegen("Frau Müller", "mueller")
+        with self.assertRaisesRegex(ValueError, "letzte Admin"):
+            k.bearbeiten(admin, durch=kid, rolle="lehrkraft")
+        with self.assertRaisesRegex(ValueError, "eigene Konto"):
+            k.entfernen(admin, durch=admin)
+        with self.assertRaisesRegex(ValueError, "eigene Konto"):
+            k.bearbeiten(admin, durch=admin, gesperrt=True)
+        token = k.anmelden(start, "4.4.4.4", "mueller")
+        k.bearbeiten(kid, durch=admin, gesperrt=True)
+        self.assertIsNone(k.gueltig(token))
+        with self.assertRaisesRegex(ValueError, "gesperrt"):
+            k.anmelden(start, "4.4.4.4", "mueller")
+        k.bearbeiten(kid, durch=admin, gesperrt=False, rolle="admin")
+        k.bearbeiten(admin, durch=kid, rolle="lehrkraft")  # jetzt gibt es einen anderen Admin
+        k.entfernen(admin, durch=kid)
+        self.assertEqual([x["benutzername"] for x in k.liste], ["mueller"])
+        # Ohne Namen anmelden geht nur, wenn es genau ein Konto gibt
+        k.anlegen("Zweite", "zweite")
+        with self.assertRaisesRegex(ValueError, "stimmt nicht"):
+            k.anmelden(start, "5.5.5.5")
+
+    def test_passwort_setzen_fuer_admin(self):
+        k = self.neu()
+        self.assertEqual(k.passwort_setzen("geheim12"), "admin")
+        self.assertTrue(k.eingerichtet)
+        k.anlegen("Frau Müller", "mueller")
+        self.assertEqual(k.passwort_setzen("neues-pw-1"), "admin")
+        self.assertTrue(k.gueltig(k.anmelden("neues-pw-1", "6.6.6.6", "admin")))
+        self.assertEqual(len(k.liste), 2)
+
+    def test_sicherung_bringt_konten_mit(self):
+        hier = {"zentrale": {}, "apps": {}, "konten": [{"id": "a1", "benutzername": "admin", "rolle": "admin", "passwort": "h"}]}
+        gesichert = [{"id": "b2", "benutzername": "henze", "rolle": "admin", "passwort": "h2"},
+                     {"id": "c3", "benutzername": "mueller", "rolle": "lehrkraft", "passwort": "h3"}]
+        neu = sicherung.zentrale_zusammenfuehren(hier, {"zentrale": {}, "apps": {}, "konten": gesichert})
+        self.assertEqual(neu["konten"], gesichert)
+        # Ältere Sicherung ohne Konten (oder ohne Admin): die von hier bleiben, niemand ist ausgesperrt
+        for alt in ({"zentrale": {"passwort": "x"}, "apps": {}},
+                    {"zentrale": {}, "apps": {}, "konten": [gesichert[1]]}):
+            neu = sicherung.zentrale_zusammenfuehren(hier, alt)
+            self.assertEqual(neu["konten"], hier["konten"])
+            self.assertNotIn("passwort", neu["zentrale"])
 
 
 class ServerTest(unittest.TestCase):
@@ -1295,14 +1406,82 @@ class ServerTest(unittest.TestCase):
         except urllib.error.HTTPError as fehler:
             return fehler.code, fehler.read()
 
+    def konto_oeffner(self):
+        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(), urllib.request.ProxyHandler({}))
+
+    def test_konten_und_rechte(self):
+        self.assertEqual(self.anfrage("/api/einrichten", {"name": "Herr Henze", "benutzername": "henze",
+                                                          "passwort": "geheim12"})[0], 200)
+        status, inhalt = self.anfrage("/api/konten", {"name": "Frau Müller", "benutzername": "mueller"})
+        self.assertEqual(status, 200, inhalt)
+        start = json.loads(inhalt)["startpasswort"]
+        konten = json.loads(self.anfrage("/api/konten")[1])["konten"]
+        self.assertEqual([k["benutzername"] for k in konten], ["henze", "mueller"])
+        self.assertNotIn("passwort", konten[0])
+        ordner = os.path.join(self.tmp, "seite")
+        os.makedirs(ordner)
+        app_id = json.loads(self.anfrage("/api/eigene-apps", {
+            "art": "server", "name": "Mini", "ordner": ordner, "port": freier_port(), "befehl": "python -V"})[1])["id"]
+
+        # Die Lehrkraft meldet sich in einem zweiten Browser an
+        admin_oeffner, self.oeffner = self.oeffner, self.konto_oeffner()
+        self.assertEqual(self.anfrage("/api/anmelden", {"benutzername": "mueller", "passwort": "falsch123"})[0], 400)
+        self.assertEqual(self.anfrage("/api/anmelden", {"benutzername": "Mueller", "passwort": start})[0], 200)
+        # Erst ein eigenes Passwort
+        self.assertIn(b"Eigenes Passwort", self.anfrage("/verwaltung")[1])
+        self.assertEqual(self.anfrage("/api/verwaltung")[0], 403)
+        self.assertEqual(self.anfrage("/api/ich/passwort", {"neues": "mein-pw-123"})[0], 200)
+        self.assertIn(b"verwaltung.js", self.anfrage("/verwaltung")[1])
+        uebersicht = json.loads(self.anfrage("/api/verwaltung")[1])
+        self.assertEqual(uebersicht["ich"]["rolle"], "lehrkraft")
+        self.assertFalse(uebersicht["system"]["verfuegbar"])
+        # Erlaubt: starten, Profil anwenden, alle zeigen, eigener Name
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/starten", {})[0], 200)
+        self.assertEqual(self.anfrage("/api/alle-zeigen", {})[0], 200)
+        self.assertEqual(self.anfrage("/api/ich", {"name": "Anna Müller"})[0], 200)
+        # Nur Admin
+        for pfad, daten in (("/api/konten", {"name": "X", "benutzername": "xx"}),
+                            (f"/api/apps/{app_id}/stoppen", {}), (f"/api/apps/{app_id}/einstellungen", {"sichtbar": False}),
+                            ("/api/zentrale", {"name": "Neu"}), ("/api/eigene-apps", {}), ("/api/profile", {"name": "P"}),
+                            ("/api/alle-stoppen", {}), ("/api/beenden", {}), ("/api/system/neustarten", {}),
+                            ("/api/zentrale-aktualisieren", {}), ("/api/sicherung/wiederherstellen", {})):
+            with self.subTest(pfad=pfad):
+                self.assertEqual(self.anfrage(pfad, daten)[0], 403)
+        for pfad in ("/api/konten", "/api/sicherung/teile", "/api/systemupdate", f"/api/apps/{app_id}/protokoll"):
+            with self.subTest(pfad=pfad):
+                self.assertEqual(self.anfrage(pfad)[0], 403)
+        self.assertEqual(self.zentrale.konfig.zentrale["name"], "Unsere Schul-Apps")
+
+        # Der Admin sperrt das Konto: Die Lehrkraft ist sofort draußen
+        lehrkraft_oeffner, self.oeffner = self.oeffner, admin_oeffner
+        kid = next(k["id"] for k in konten if k["benutzername"] == "mueller")
+        self.assertEqual(self.anfrage(f"/api/konten/{kid}/bearbeiten", {"gesperrt": True})[0], 200)
+        self.oeffner = lehrkraft_oeffner
+        self.assertEqual(self.anfrage("/api/verwaltung")[0], 401)
+        self.assertEqual(self.anfrage("/api/anmelden", {"benutzername": "mueller", "passwort": "mein-pw-123"})[0], 400)
+
+    def test_app_passwort_fuer_lehrkraefte(self):
+        z = self.zentrale
+        z.konto.einrichten("Admin", "admin", "geheim12")
+        kid, start = z.konto.anlegen("Frau Müller", "mueller")
+        z.konto.eigenes_passwort(kid, "mein-pw-123")
+        self.assertEqual(self.anfrage("/api/anmelden", {"benutzername": "mueller", "passwort": "mein-pw-123"})[0], 200)
+        app = next(a for a in z.konfig.alle_apps() if a.get("passwort_datei"))
+        self.assertEqual(self.anfrage(f"/api/apps/{app['id']}/passwort")[0], 403)
+        karte = next(a for a in json.loads(self.anfrage("/api/verwaltung")[1])["apps"] if a["id"] == app["id"])
+        self.assertFalse(karte["hat_passwort"])
+        z.konfig.app_setzen(app["id"], passwort_fuer_lehrkraefte=True)
+        # Jetzt darf sie fragen (die App ist hier nicht installiert, daher „kein Passwort“ statt „verboten“)
+        self.assertEqual(self.anfrage(f"/api/apps/{app['id']}/passwort")[0], 404)
+
     def test_ablauf(self):
         # Ohne Anmeldung keine Verwaltung
         self.assertEqual(self.anfrage("/api/verwaltung")[0], 401)
         self.assertIn(b"Willkommen", self.anfrage("/verwaltung")[1])
         # Ohne eigenen Kopf keine Änderung (Schutz vor fremden Webseiten)
-        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"}, kopf=False)[0], 403)
-        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
-        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "anderes1"})[0], 403)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim12"}, kopf=False)[0], 403)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim12"})[0], 200)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "anderes12"})[0], 403)
         self.assertEqual(self.anfrage("/api/verwaltung")[0], 200)
 
         # Eigene Server-App anlegen und starten
@@ -1345,7 +1524,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(json.loads(self.anfrage("/api/verwaltung")[1])["laufend"], 0)
 
     def test_beenden_und_hinweis_auf_alte_apps(self):
-        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim12"})[0], 200)
         self.zentrale.prozesse.uebernommen = ["gibt-es-nicht"]
         daten = json.loads(self.anfrage("/api/verwaltung")[1])
         self.assertEqual(daten["uebernommen"], [])  # nur Apps, die es gibt und die laufen
@@ -1360,7 +1539,7 @@ class ServerTest(unittest.TestCase):
 
     def test_pi_neu_starten_und_herunterfahren(self):
         self.assertEqual(self.anfrage("/api/system/neustarten", {})[0], 401)  # nur angemeldet
-        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim12"})[0], 200)
         self.assertEqual(self.anfrage("/api/system/neustarten", {}, kopf=False)[0], 403)
         # Nicht eingerichtet (Windows, Mac, Linux ohne sudo-Regel): kein Knopf, keine Aktion
         self.assertFalse(json.loads(self.anfrage("/api/verwaltung")[1])["system"]["verfuegbar"])
@@ -1390,7 +1569,7 @@ class ServerTest(unittest.TestCase):
 
     def test_system_updates(self):
         self.assertEqual(self.anfrage("/api/systemupdate/pruefen", {})[0], 401)  # nur angemeldet
-        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim1"})[0], 200)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim12"})[0], 200)
         self.assertEqual(self.anfrage("/api/systemupdate/pruefen", {}, kopf=False)[0], 403)
         # Nicht eingerichtet: kein Knopf, keine Aktion
         self.assertFalse(json.loads(self.anfrage("/api/verwaltung")[1])["system"]["systemupdate"])
@@ -1661,7 +1840,7 @@ class SelbstUpdateTest(unittest.TestCase):
 
     def zentrale_in(self, basis):
         z = server.Zentrale(basis, konfig_pfad=os.path.join(basis, "zentrale-einstellungen.json"), suchorte=[])
-        z.konto.passwort_setzen("geheim1")
+        z.konto.passwort_setzen("geheim12")
         self.neustarts = []
         z.beenden_ausloesen = lambda: self.neustarts.append(True)
         return z
@@ -1830,7 +2009,7 @@ class SicherungTest(unittest.TestCase):
         self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
         self.z.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
         self.z.sicherungen_ordner = os.path.join(self.tmp, "sicherungen")
-        self.z.konto.passwort_setzen("geheim1")
+        self.z.konto.passwort_setzen("geheim12")
         self.ordner = {}
         self.app_anlegen("zeitstrahl-werkstatt", {
             "server.js": "// Server", "einstellungen.txt": "port = 8080\n",
@@ -1999,7 +2178,7 @@ class SicherungTest(unittest.TestCase):
                 return fehler.code, json.loads(fehler.read())
 
         self.assertEqual(post("/api/sicherung/hochladen", b"x", "application/zip")[0], 401)
-        self.assertEqual(post("/api/anmelden", json.dumps({"passwort": "geheim1"}).encode())[0], 200)
+        self.assertEqual(post("/api/anmelden", json.dumps({"passwort": "geheim12"}).encode())[0], 200)
         with oeffner.open(basis + "/api/sicherung/herunterladen?teile=zentrale,netzwerkstatt") as antwort:
             self.assertIn("attachment", antwort.headers["Content-Disposition"])
             inhalt = antwort.read()
@@ -2142,7 +2321,7 @@ class ProfileTest(unittest.TestCase):
         wieder = konfig.Konfig(self.z.konfig.pfad)
         self.assertEqual(wieder.profil(pid)["name"], "Geschichte 7b")
 
-        self.z.konto.passwort_setzen("geheim1")
+        self.z.konto.passwort_setzen("geheim12")
         port = freier_port()
         httpd = server.erstellen(self.z, port, "127.0.0.1")
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -2160,7 +2339,7 @@ class ProfileTest(unittest.TestCase):
                 return fehler.code, json.loads(fehler.read())
 
         self.assertEqual(post(f"/api/profile/{pid}/anwenden", {})[0], 401)
-        post("/api/anmelden", {"passwort": "geheim1"})
+        post("/api/anmelden", {"passwort": "geheim12"})
         self.assertEqual(post(f"/api/profile/{pid}/anwenden", {})[0], 200)
         with oeffner.open(f"http://127.0.0.1:{port}/api/verwaltung") as antwort:
             daten = json.loads(antwort.read())
@@ -2347,7 +2526,7 @@ class ZipAppTest(unittest.TestCase):
         self.z.prozesse = server.Prozesse(os.path.join(self.tmp, "logs"))
         self.z.sicherungen_ordner = os.path.join(self.tmp, "sicherungen")
         self.z.apps_ordner = os.path.join(self.tmp, "apps")
-        self.z.konto.passwort_setzen("geheim1")
+        self.z.konto.passwort_setzen("geheim12")
 
     def zip_bauen(self, dateien, name="app.zip", link=None):
         pfad = os.path.join(self.tmp, name)
@@ -2504,7 +2683,7 @@ class ZipAppTest(unittest.TestCase):
             inhalt = datei.read()
         zip_kopf = {"Content-Type": "application/zip", "X-Dateiname": "Klassen%20Tafel.zip"}
         self.assertEqual(post("/api/zip/hochladen", inhalt, zip_kopf)[0], 401)
-        self.assertEqual(post("/api/anmelden", json.dumps({"passwort": "geheim1"}).encode())[0], 200)
+        self.assertEqual(post("/api/anmelden", json.dumps({"passwort": "geheim12"}).encode())[0], 200)
         status, info = post("/api/zip/hochladen", inhalt, zip_kopf)
         self.assertEqual(status, 200, info)
         self.assertEqual(info["name"], "Klassen Tafel")

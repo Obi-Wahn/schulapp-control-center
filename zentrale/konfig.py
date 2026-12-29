@@ -3,7 +3,8 @@
 Die Datei liegt im Ordner der Zentrale, ist nicht im Repository und wird
 von keinem Update angefasst. Darin stehen:
 
-- Name der Startseite, Port, Passwort-Hash der Verwaltung
+- Name der Startseite, Port
+- Konten der Lehrkräfte (Passwörter nur als Hash, siehe konto.py)
 - je App: Ordner, für Schüler sichtbar, beim Start mitstarten,
   und die Werte, die nur die Zentrale kennt (z. B. Port der NetzWerkstatt)
 - selbst ergänzte Apps
@@ -23,13 +24,13 @@ STANDARD = {
         "name": "Unsere Schul-Apps",
         "untertitel": "Tippe auf eine App, um sie zu öffnen.",
         "port": katalog.ZENTRALE_PORT,
-        "passwort": "",
         # 2 = Ports in Hunderterschritten (8000, 8100, …), siehe katalog.py
         "port_schema": 2,
     },
     "apps": {},
     "eigene_apps": [],
     "profile": [],
+    "konten": [],  # siehe konto.py
 }
 MAX_PROFILE = 30
 
@@ -59,6 +60,9 @@ class Konfig:
                 daten["eigene_apps"] = [a for a in gelesen["eigene_apps"] if isinstance(a, dict)]
             if isinstance(gelesen.get("profile"), list):
                 daten["profile"] = [p for p in gelesen["profile"] if isinstance(p, dict) and p.get("id")]
+            if isinstance(gelesen.get("konten"), list):
+                daten["konten"] = [k for k in gelesen["konten"] if isinstance(k, dict) and k.get("id")
+                                   and k.get("benutzername") and k.get("passwort") and k.get("rolle") in ("admin", "lehrkraft")]
             self.daten = daten
             geaendert = self._ports_umziehen(gelesen)
             geaendert = self._alte_pin_optionen(daten) or geaendert

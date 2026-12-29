@@ -95,8 +95,8 @@ sudo apt-get install -y python3 python3-venv git ca-certificates curl gnupg
 node_installieren
 
 echo
-echo "== 2/6  Passwort der Verwaltung"
-if python3 -c "import json,sys; d=json.load(open('zentrale-einstellungen.json')); sys.exit(0 if d.get('zentrale',{}).get('passwort') else 1)" 2>/dev/null; then
+echo "== 2/6  Admin-Konto der Verwaltung"
+if python3 -c "import json,sys; d=json.load(open('zentrale-einstellungen.json')); sys.exit(0 if any(k.get('rolle')=='admin' for k in d.get('konten',[])) or d.get('zentrale',{}).get('passwort') else 1)" 2>/dev/null; then
     echo "Ist schon festgelegt. Ändern: python3 starten.py --passwort"
 else
     python3 starten.py --passwort || { echo "Ohne Passwort geht es nicht weiter."; exit 1; }

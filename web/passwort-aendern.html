@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verwaltung – Eigenes Passwort</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/zentrale.css">
+<script src="/js/thema.js"></script>
+</head>
+<body>
+<main class="karte-mitte">
+  <h1>Eigenes Passwort festlegen</h1>
+  <p class="leise">Du hast dich mit einem Startpasswort angemeldet. Bitte wähle jetzt ein eigenes, das nur du kennst. Nimm keins, das du woanders benutzt.</p>
+  <form id="formular" data-ziel="/api/ich/passwort" data-wiederholen="1">
+    <label for="passwort">Neues Passwort (mind. 8 Zeichen)</label>
+    <input id="passwort" name="neues" type="password" autocomplete="new-password" required minlength="8" autofocus>
+    <label for="passwort2">Noch einmal</label>
+    <input id="passwort2" type="password" autocomplete="new-password" required minlength="8">
+    <div id="meldung" class="meldung fehler versteckt" role="alert"></div>
+    <button class="haupt" type="submit">Passwort speichern</button>
+  </form>
+  <p class="hilfe"><a href="#" id="abmelden">Abmelden</a></p>
+</main>
+<script src="/js/anmelden.js"></script>
+</body>
+</html>

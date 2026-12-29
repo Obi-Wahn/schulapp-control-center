@@ -11,6 +11,9 @@
   let alleAktualisieren = null;
   let offenesMenue = null; // ID der App, deren Menü „⋯“ offen ist (überlebt das Neuzeichnen)
   let ausblendenZeit = null;
+  // Admin oder Lehrkraft? Die Zentrale prüft das selbst bei jeder Anfrage,
+  // hier geht es nur darum, keine Knöpfe zu zeigen, die nicht gehen.
+  const istAdmin = () => !stand || !stand.ich || stand.ich.rolle === 'admin';
 
   // ---------- Hilfen ----------
 
@@ -137,6 +140,8 @@
       onclick: () => aktion(app),
     }, extra || {}));
 
+    if (!istAdmin()) return lehrkraftKarte(app, details, knoepfe, knopf, laeuft, art, text);
+
     if (!app.installiert) {
       const unerreichbar = app.version && app.version.fehler_kurz === 'Repository nicht erreichbar';
       if (app.kann_aktualisieren && !unerreichbar) knoepfe.append(knopf('⬇ Von GitHub installieren', (a) => aktion(a, 'installieren'), { klasse: 'klein haupt' }));
@@ -228,7 +233,42 @@
       seite, knoepfe, zusatz);
   }
 
+  // Karte für eine Lehrkraft: öffnen, starten, Admin-Bereich, ggf. Passwort
+  function lehrkraftKarte(app, details, knoepfe, knopf, laeuft, art, text) {
+    if (app.installiert && app.art === 'server' && !laeuft && app.zustand.zustand !== 'extern') {
+      knoepfe.append(knopf('▶ Starten', (a) => aktion(a, 'starten'), { klasse: 'klein haupt' }));
+    }
+    const erreichbar = laeuft || app.zustand.zustand === 'extern' || app.zustand.zustand === 'bereit' || app.art === 'link';
+    if (app.installiert && app.url_admin && erreichbar) {
+      knoepfe.append(el('a', {
+        klasse: 'knopf klein admin', href: app.url_admin, target: '_blank', rel: 'noopener',
+        title: app.admin_hinweis || 'Admin-Bereich der App in einem neuen Tab öffnen', text: '🔑 Admin-Bereich ↗',
+      }));
+    }
+    if (app.installiert && app.hat_passwort) knoepfe.append(knopf('🔑 Lehrer-Passwort', oeffnePasswort));
+    const zusatz = el('div', { klasse: 'zusatz' });
+    if (!app.installiert) zusatz.append(el('div', { klasse: 'leise', text: 'Noch nicht eingerichtet. Das macht der Admin der Zentrale.' }));
+    const seite = el('div', { klasse: 'seite' },
+      el('span', { klasse: 'leise', text: app.sichtbar ? 'Für Schüler sichtbar' : 'Für Schüler ausgeblendet' }));
+    return el('article', { klasse: 'app' + (app.installiert ? '' : ' aus'), 'aria-label': app.name },
+      symbolFuellen(el('div', { klasse: 'symbol', 'aria-hidden': 'true' }), app.symbol),
+      el('div', {},
+        el('div', { klasse: 'titelzeile' },
+          el('h2', { text: app.name }),
+          el('span', { klasse: `pille ${art}`, text })),
+        app.beschreibung ? el('div', { klasse: 'leise', text: app.beschreibung }) : null,
+        details),
+      seite, knoepfe, zusatz);
+  }
+
+  function ichZeichnen() {
+    const ich = stand.ich;
+    document.body.classList.toggle('lehrkraft', !istAdmin());
+    $('ich').textContent = ich ? `Angemeldet als ${ich.name}${ich.rolle === 'admin' ? ' · Admin' : ' · Lehrkraft'}` : '';
+  }
+
   function zeichnen() {
+    ichZeichnen();
     const lokal = /^(localhost|127\.|\[?::1\]?$|0\.0\.0\.0)/i.test(location.hostname);
     const adresse = stand.zentrale.adresse || (lokal ? '' : location.origin + '/');
     $('adresse').textContent = adresse
@@ -790,8 +830,16 @@
     $('passwort-titel').textContent = `Lehrer-Passwort: ${app.name}`;
     $('passwort-text').textContent = '••••••';
     $('passwort-zeigen').textContent = 'Zeigen';
+    $('passwort-lehrkraefte').checked = !!app.passwort_fuer_lehrkraefte;
     $('passwort-dialog').showModal();
   }
+  $('passwort-lehrkraefte').addEventListener('change', async (e) => {
+    try {
+      await api(`/api/apps/${passwortApp.id}/einstellungen`, { passwort_fuer_lehrkraefte: e.target.checked });
+      toast(e.target.checked ? 'Lehrkräfte sehen dieses Passwort jetzt auf der Karte.' : 'Nur Admins sehen dieses Passwort.');
+    } catch (fehler) { toast(fehler.message); e.target.checked = !e.target.checked; }
+    laden();
+  });
   $('passwort-zeigen').addEventListener('click', async () => {
     const text = $('passwort-text');
     if ($('passwort-zeigen').textContent === 'Verbergen') {
@@ -1279,14 +1327,12 @@
       await api('/api/zentrale', {
         name: f.name.value, untertitel: f.untertitel.value,
         verwaltung_im_netz: f.verwaltung_im_netz.checked, feste_adresse: f.feste_adresse.value,
-        neues_passwort: f.neues_passwort.value,
         thema: f.thema.value, modus: f.modus.value,
       });
       stand.zentrale.thema = f.thema.value;
       stand.zentrale.modus = f.modus.value;
       $('zentrale-dialog').close();
-      if (f.neues_passwort.value) { toast('Passwort geändert. Bitte neu anmelden.'); setTimeout(() => location.reload(), 1500); }
-      else toast('Gespeichert.');
+      toast('Gespeichert.');
       laden();
     } catch (fehler) {
       $('zentrale-meldung').textContent = fehler.message;
@@ -1319,7 +1365,10 @@
         'data-fokus': `b-${p.id}`, onclick: () => oeffneProfil(p), text: '✏️' })));
     const neu = el('button', { type: 'button', klasse: 'profil neu', 'data-fokus': 'neu', onclick: () => oeffneProfil(null),
       text: '＋ Auswahl als Profil speichern', title: 'Die gerade sichtbaren Apps als neues Profil speichern' });
-    knoepfe.replaceChildren(alle, ...liste, neu);
+    if (!istAdmin()) {
+      for (const paar of liste) paar.querySelector('.profil-bearbeiten').remove();
+      knoepfe.replaceChildren(alle, ...liste);
+    } else knoepfe.replaceChildren(alle, ...liste, neu);
     if (fokus) knoepfe.querySelector(`[data-fokus="${CSS.escape(fokus)}"]`)?.focus();
   }
 
@@ -1617,6 +1666,122 @@
   for (const knopf of document.querySelectorAll('[data-schliessen]')) {
     knopf.addEventListener('click', () => knopf.closest('dialog').close());
   }
+
+  // ---------- Konten der Lehrkräfte (nur Admin) ----------
+
+  const ROLLEN = { admin: 'Admin', lehrkraft: 'Lehrkraft' };
+
+  function kontenMeldung(text) {
+    $('konten-meldung').textContent = text || '';
+    $('konten-meldung').classList.toggle('versteckt', !text);
+  }
+
+  function startpasswortZeigen(text, wert) {
+    $('startpasswort-text').textContent = text;
+    $('startpasswort-wert').textContent = wert;
+    $('startpasswort').classList.remove('versteckt');
+  }
+
+  async function kontoAktion(konto, pfad, daten, frage) {
+    if (frage && !confirm(frage)) return null;
+    kontenMeldung('');
+    try {
+      const antwort = await api(`/api/konten/${konto.id}/${pfad}`, daten || {});
+      await kontenLaden();
+      return antwort;
+    } catch (e) { kontenMeldung(e.message); return null; }
+  }
+
+  function kontoZeile(konto, ichId) {
+    const selbst = konto.id === ichId;
+    const status = konto.gesperrt ? 'gesperrt' : konto.muss_aendern ? 'Startpasswort noch nicht ersetzt' : '';
+    const knoepfe = el('div', { klasse: 'knoepfe' });
+    const knopf = (text, aktion, extra) => el('button', Object.assign({ type: 'button', klasse: 'klein', text, onclick: aktion }, extra || {}));
+    knoepfe.append(knopf('Passwort zurücksetzen', async () => {
+      const antwort = await kontoAktion(konto, 'zuruecksetzen', {},
+        `Neues Startpasswort für „${konto.name}“? Das bisherige Passwort gilt dann nicht mehr.`);
+      if (antwort) startpasswortZeigen(`Neues Startpasswort für ${konto.name} (${konto.benutzername}):`, antwort.startpasswort);
+    }));
+    if (!selbst) {
+      const andere = konto.rolle === 'admin' ? 'lehrkraft' : 'admin';
+      knoepfe.append(knopf(`Zu ${ROLLEN[andere]} machen`, () => kontoAktion(konto, 'bearbeiten', { rolle: andere })));
+      knoepfe.append(knopf(konto.gesperrt ? 'Entsperren' : 'Sperren',
+        () => kontoAktion(konto, 'bearbeiten', { gesperrt: !konto.gesperrt })));
+      knoepfe.append(knopf('Löschen', () => kontoAktion(konto, 'entfernen', {},
+        `Das Konto „${konto.name}“ (${konto.benutzername}) löschen?`), { klasse: 'klein gefahr' }));
+    }
+    return el('div', { klasse: 'konto-zeile' + (konto.gesperrt ? ' aus' : '') },
+      el('div', {},
+        el('strong', { text: konto.name }), ' ',
+        el('span', { klasse: 'leise', text: `${konto.benutzername} · ${ROLLEN[konto.rolle]}${selbst ? ' · du' : ''}` }),
+        status ? el('div', { klasse: 'hilfe', text: status }) : null,
+        el('div', { klasse: 'hilfe', text: konto.zuletzt ? `Zuletzt angemeldet: ${new Date(konto.zuletzt * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Noch nie angemeldet' })),
+      knoepfe);
+  }
+
+  async function kontenLaden() {
+    const daten = await api('/api/konten');
+    $('konten-liste').replaceChildren(...daten.konten.map((k) => kontoZeile(k, daten.ich)));
+  }
+
+  $('konten-knopf').addEventListener('click', async () => {
+    $('konto-neu-formular').reset();
+    $('startpasswort').classList.add('versteckt');
+    kontenMeldung('');
+    try { await kontenLaden(); } catch (e) { toast(e.message); return; }
+    $('konten-dialog').showModal();
+  });
+  $('konto-neu-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    kontenMeldung('');
+    try {
+      const antwort = await api('/api/konten', { name: f.name.value, benutzername: f.benutzername.value, rolle: f.rolle.value });
+      startpasswortZeigen(`Konto für ${f.name.value} angelegt. Benutzername: ${f.benutzername.value.trim().toLowerCase()}. Startpasswort:`, antwort.startpasswort);
+      e.target.reset();
+      await kontenLaden();
+    } catch (fehler) { kontenMeldung(fehler.message); }
+  });
+  // Benutzername aus dem Namen vorschlagen, solange niemand selbst einen eintippt
+  $('k-name').addEventListener('input', () => {
+    const feld = $('k-benutzername');
+    if (feld.dataset.selbst) return;
+    feld.value = $('k-name').value.toLowerCase()
+      .replace(/^(herr|frau|hr\.|fr\.)\s+/, '').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 32);
+  });
+  $('k-benutzername').addEventListener('input', (e) => { e.target.dataset.selbst = e.target.value ? '1' : ''; });
+  $('konto-neu-formular').addEventListener('reset', () => { delete $('k-benutzername').dataset.selbst; });
+  $('startpasswort-kopieren').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('startpasswort-wert').textContent); toast('Kopiert.'); }
+    catch (e) { toast('Kopieren ging nicht. Bitte abschreiben.'); }
+  });
+  $('konten-dialog').addEventListener('close', () => { $('startpasswort-wert').textContent = ''; $('startpasswort').classList.add('versteckt'); });
+
+  // ---------- Mein Konto ----------
+
+  $('mein-konto-knopf').addEventListener('click', () => {
+    const f = $('mein-konto-formular');
+    f.reset();
+    f.elements.name.value = stand.ich ? stand.ich.name : '';
+    $('mein-konto-info').textContent = stand.ich ? `Benutzername: ${stand.ich.benutzername} · ${ROLLEN[stand.ich.rolle]}` : '';
+    $('mein-konto-meldung').classList.add('versteckt');
+    $('mein-konto-dialog').showModal();
+  });
+  $('mein-konto-formular').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const fehler = (text) => { $('mein-konto-meldung').textContent = text; $('mein-konto-meldung').classList.remove('versteckt'); };
+    if (f.neues.value && f.neues.value !== f.neues2.value) { fehler('Die beiden neuen Passwörter stimmen nicht überein.'); return; }
+    try {
+      if (f.name.value.trim() !== stand.ich.name) await api('/api/ich', { name: f.name.value });
+      if (f.neues.value) await api('/api/ich/passwort', { altes: f.altes.value, neues: f.neues.value });
+      $('mein-konto-dialog').close();
+      toast(f.neues.value ? 'Passwort geändert. Andere Geräte sind jetzt abgemeldet.' : 'Gespeichert.');
+      letzterText = '';
+      laden();
+    } catch (x) { fehler(x.message); }
+  });
 
   laden();
   zustandLaden();

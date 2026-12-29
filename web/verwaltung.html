@@ -13,13 +13,17 @@
   <div class="leiste-innen">
     <h1>Schulapp-Zentrale <span>· Verwaltung</span></h1>
     <a class="knopf" href="/" target="_blank" rel="noopener">Schüleransicht ↗</a>
-    <button id="updates-knopf" type="button">Updates prüfen</button>
-    <button id="neu-knopf" type="button" class="haupt">＋ App hinzufügen</button>
+    <button id="updates-knopf" type="button" class="nur-admin">Updates prüfen</button>
+    <button id="neu-knopf" type="button" class="haupt nur-admin">＋ App hinzufügen</button>
     <details class="menue" id="mehr-menue">
       <summary class="knopf" aria-label="Weitere Funktionen">☰ Mehr</summary>
       <div class="menue-liste">
-        <button id="zentrale-knopf" type="button">⚙ Einstellungen der Zentrale</button>
-        <button id="sicherung-knopf" type="button">💾 Sicherung</button>
+        <div class="ich leise" id="ich"></div>
+        <button id="konten-knopf" type="button" class="nur-admin">👥 Konten der Lehrkräfte</button>
+        <button id="zentrale-knopf" type="button" class="nur-admin">⚙ Einstellungen der Zentrale</button>
+        <button id="sicherung-knopf" type="button" class="nur-admin">💾 Sicherung</button>
+        <hr class="nur-admin">
+        <button id="mein-konto-knopf" type="button">👤 Mein Konto</button>
         <button id="abmelden-knopf" type="button">Abmelden</button>
       </div>
     </details>
@@ -35,7 +39,7 @@
   <section class="geraet" aria-labelledby="geraet-titel">
       <h2 id="geraet-titel">Rechner</h2>
       <div id="zustand-leiste" class="zustand-leiste" role="group" aria-label="Zustand des Geräts"></div>
-      <div class="geraet-knoepfe">
+      <div class="geraet-knoepfe nur-admin">
         <button id="alle-stoppen-knopf" type="button" class="klein" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
         <button id="beenden-knopf" type="button" class="klein" title="Alle Apps stoppen und die Zentrale beenden"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Zentrale beenden</button>
         <button id="systemupdate-knopf" type="button" class="klein versteckt" title="Betriebssystem des Geräts aktualisieren (apt)"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg> <span id="systemupdate-knopf-text">System-Updates</span></button>
@@ -43,14 +47,14 @@
         <button id="herunterfahren-knopf" type="button" class="klein versteckt"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Pi herunterfahren</button>
       </div>
     </section>
-  <div id="uebernommen-band" class="meldung warn band versteckt" role="status">
+  <div id="uebernommen-band" class="meldung warn band versteckt nur-admin" role="status">
     <span id="uebernommen-text"></span>
     <span class="knoepfe">
       <button id="uebernommen-stoppen" type="button">Alle stoppen</button>
       <button id="uebernommen-ok" type="button">Weiterlaufen lassen</button>
     </span>
   </div>
-  <div id="updates-band" class="meldung band versteckt" role="status" aria-live="polite">
+  <div id="updates-band" class="meldung band versteckt nur-admin" role="status" aria-live="polite">
     <div class="updates-text">
       <strong id="updates-titel"></strong>
       <ul id="updates-liste"></ul>
@@ -60,7 +64,7 @@
       <button id="updates-schliessen" type="button" class="klein" title="Meldung ausblenden" aria-label="Meldung ausblenden">✕</button>
     </span>
   </div>
-  <div id="selbst-band" class="meldung band versteckt" role="status">
+  <div id="selbst-band" class="meldung band versteckt nur-admin" role="status">
     <span id="selbst-text"></span>
     <span class="knoepfe">
       <button id="selbst-knopf" type="button" class="haupt">Zentrale aktualisieren</button>
@@ -139,6 +143,10 @@
     <h2 id="passwort-titel">Passwort</h2>
     <p class="hilfe">Zum Anmelden in der Lehrkraft-Ansicht, auch an anderen Geräten. Am Beamer besser nicht aufdecken.</p>
     <p><code class="passwort" id="passwort-text">••••••</code></p>
+    <div class="nur-admin">
+      <label class="schalter"><input type="checkbox" id="passwort-lehrkraefte"> Lehrkräfte dürfen dieses Passwort sehen</label>
+      <p class="hilfe">Bis die App eigene Konten kennt, sieht man mit diesem Passwort alle Daten der App, auch die Klassen der anderen. Nur einschalten, wenn das für alle Lehrkräfte in Ordnung ist.</p>
+    </div>
     <div class="dialog-knoepfe">
       <button type="button" id="passwort-zeigen">Zeigen</button>
       <button type="button" class="haupt" data-schliessen>Schließen</button>
@@ -333,8 +341,7 @@
     <p class="hilfe" id="z-erkannt">Leer lassen = automatisch.</p>
     <label class="schalter"><input type="checkbox" name="verwaltung_im_netz"> Verwaltung auch an anderen Geräten im Schulnetz (mit Passwort)</label>
     <p class="hilfe">Aus: Die Verwaltung geht nur an diesem PC. Das ist sicherer.</p>
-    <label for="z-passwort">Neues Passwort für die Verwaltung</label>
-    <input id="z-passwort" name="neues_passwort" type="password" minlength="6" autocomplete="new-password" placeholder="leer lassen = unverändert">
+    <p class="hilfe">Dein eigenes Passwort änderst du unter „Mehr“ → „Mein Konto“.</p>
     <div id="zentrale-meldung" class="meldung fehler versteckt" role="alert"></div>
     <div class="dialog-knoepfe">
       <button type="button" data-schliessen>Abbrechen</button>
@@ -343,6 +350,54 @@
   </form>
 </dialog>
 
+<!-- Konten der Lehrkräfte (nur Admin) -->
+<dialog id="konten-dialog" class="breit">
+  <div class="inhalt">
+    <h2>Konten der Lehrkräfte</h2>
+    <p class="hilfe">Jede Lehrkraft meldet sich mit eigenem Benutzernamen an. Lehrkräfte öffnen und starten Apps und wählen Unterrichtsprofile. Alles andere dürfen nur Admins.</p>
+    <div id="konten-liste" class="konten-liste"></div>
+    <div id="startpasswort" class="meldung gut versteckt" role="status">
+      <div id="startpasswort-text"></div>
+      <p><code class="passwort" id="startpasswort-wert"></code> <button type="button" class="klein" id="startpasswort-kopieren">⧉ Kopieren</button></p>
+      <p class="hilfe">Bitte persönlich weitergeben. Beim ersten Anmelden wählt die Lehrkraft ein eigenes Passwort. Das Startpasswort wird nur jetzt gezeigt.</p>
+    </div>
+    <form id="konto-neu-formular">
+      <h3>Konto anlegen</h3>
+      <div class="konto-neu-felder">
+        <span><label for="k-name">Name</label><input id="k-name" name="name" maxlength="60" required placeholder="z. B. Frau Müller"></span>
+        <span><label for="k-benutzername">Benutzername</label><input id="k-benutzername" name="benutzername" maxlength="32" required autocapitalize="none" spellcheck="false" placeholder="z. B. mueller"></span>
+        <span><label for="k-rolle">Rolle</label><select id="k-rolle" name="rolle"><option value="lehrkraft">Lehrkraft</option><option value="admin">Admin</option></select></span>
+      </div>
+      <div id="konten-meldung" class="meldung fehler versteckt" role="alert"></div>
+      <div class="dialog-knoepfe">
+        <button type="button" data-schliessen>Schließen</button>
+        <button type="submit" class="haupt">＋ Konto anlegen</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Eigenes Konto -->
+<dialog id="mein-konto-dialog">
+  <form id="mein-konto-formular">
+    <h2>Mein Konto</h2>
+    <p class="hilfe" id="mein-konto-info"></p>
+    <label for="m-name">Name</label>
+    <input id="m-name" name="name" maxlength="60" required>
+    <h3>Passwort ändern</h3>
+    <label for="m-altes">Bisheriges Passwort</label>
+    <input id="m-altes" name="altes" type="password" autocomplete="current-password">
+    <label for="m-neues">Neues Passwort (mind. 8 Zeichen)</label>
+    <input id="m-neues" name="neues" type="password" minlength="8" autocomplete="new-password" placeholder="leer lassen = unverändert">
+    <label for="m-neues2">Noch einmal</label>
+    <input id="m-neues2" name="neues2" type="password" minlength="8" autocomplete="new-password">
+    <div id="mein-konto-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="submit" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="/js/verwaltung.js"></script>
 </body>

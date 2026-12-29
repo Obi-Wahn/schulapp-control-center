@@ -11,13 +11,17 @@
 <body>
 <main class="karte-mitte">
   <h1>Verwaltung</h1>
-  <p class="leise">Bitte mit dem Passwort der Zentrale anmelden.</p>
+  <p class="leise">Bitte mit deinem Konto der Zentrale anmelden.</p>
+  <div id="umzug" class="meldung info versteckt" role="note">Die Zentrale hat jetzt Konten für jede Lehrkraft. Dein bisheriges Passwort gehört zum Benutzernamen <strong>admin</strong>.</div>
   <form id="formular" data-ziel="/api/anmelden">
+    <label for="benutzername">Benutzername</label>
+    <input id="benutzername" name="benutzername" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
     <label for="passwort">Passwort</label>
-    <input id="passwort" type="password" autocomplete="current-password" required autofocus>
+    <input id="passwort" name="passwort" type="password" autocomplete="current-password" required>
     <div id="meldung" class="meldung fehler versteckt" role="alert"></div>
     <button class="haupt" type="submit">Anmelden</button>
   </form>
+  <p class="hilfe">Passwort vergessen? Der Admin der Zentrale kann es zurücksetzen.</p>
   <p class="hilfe"><a href="/">Zur Startseite für Schüler</a></p>
 </main>
 <script src="/js/anmelden.js"></script>

@@ -11,14 +11,18 @@
 <body>
 <main class="karte-mitte">
   <h1>Willkommen in der Schulapp-Zentrale</h1>
-  <p class="leise">Lege ein Passwort für die Verwaltung fest. Damit kommen Schülerinnen und Schüler nicht in die Einstellungen, auch nicht an diesem PC.</p>
+  <p class="leise">Lege das Admin-Konto für die Verwaltung an. Damit kommen Schülerinnen und Schüler nicht in die Einstellungen, auch nicht an diesem PC. Konten für weitere Lehrkräfte legst du danach in der Verwaltung an.</p>
   <form id="formular" data-ziel="/api/einrichten" data-wiederholen="1">
-    <label for="passwort">Neues Passwort (mind. 6 Zeichen)</label>
-    <input id="passwort" type="password" autocomplete="new-password" required minlength="6" autofocus>
+    <label for="name">Dein Name</label>
+    <input id="name" name="name" maxlength="60" required autofocus placeholder="z. B. Herr Henze">
+    <label for="benutzername">Benutzername</label>
+    <input id="benutzername" name="benutzername" value="admin" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32">
+    <label for="passwort">Passwort (mind. 8 Zeichen)</label>
+    <input id="passwort" name="passwort" type="password" autocomplete="new-password" required minlength="8">
     <label for="passwort2">Noch einmal</label>
-    <input id="passwort2" type="password" autocomplete="new-password" required minlength="6">
+    <input id="passwort2" type="password" autocomplete="new-password" required minlength="8">
     <div id="meldung" class="meldung fehler versteckt" role="alert"></div>
-    <button class="haupt" type="submit">Passwort festlegen</button>
+    <button class="haupt" type="submit">Konto anlegen</button>
   </form>
 </main>
 <script src="/js/anmelden.js"></script>
