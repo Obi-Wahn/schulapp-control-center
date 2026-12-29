@@ -132,6 +132,37 @@ class Klassen:
             self.konfig.speichern()
         return klasse
 
+    def _gibt_es(self, konto_id):
+        try:
+            self.konto.konto(konto_id or "")
+            return True
+        except LookupError:
+            return False
+
+    def einspielen(self, gesichert, admin_id, hinweise):
+        """Eine gesicherte Klasse wieder aufnehmen (Klassen-Sicherung). Lehrkräfte, die es hier
+        nicht gibt, fallen weg; ohne Hauptlehrkraft gehört die Klasse dem Admin, der einspielt."""
+        with self.konfig.sperre:
+            if len(self.liste) >= MAX_KLASSEN:
+                raise ValueError("Es gibt schon zu viele Klassen.")
+            klasse = {k: v for k, v in gesichert.items() if k in (
+                "id", "name", "code", "haupt", "zugriff", "apps", "erstellt", "kinder")}
+            klasse["name"] = name_pruefen(klasse.get("name"))
+            if not self._gibt_es(klasse.get("haupt")):
+                klasse["haupt"] = admin_id
+                hinweise.append("Die Hauptlehrkraft gibt es hier nicht mehr: Die Klasse gehört jetzt dir.")
+            klasse["zugriff"] = [k for k in klasse.get("zugriff") or []
+                                 if self._gibt_es(k) and k != klasse["haupt"]]
+            if not klasse.get("code") or any(k.get("code") == klasse["code"] for k in self.liste):
+                klasse["code"] = self._neuer_code()
+                hinweise.append(f"Der Klassencode war vergeben. Neuer Code: {klasse['code']}")
+            klasse["apps"] = self._apps_pruefen(klasse.get("apps") or [])
+            klasse["kinder"] = [k for k in klasse.get("kinder") or [] if isinstance(k, dict) and k.get("id")]
+            klasse.setdefault("erstellt", int(time.time()))
+            self.liste.append(klasse)
+            self.konfig.speichern()
+        return klasse
+
     def _apps_pruefen(self, apps):
         if not isinstance(apps, list):
             raise ValueError("Ungültige Auswahl der Apps.")

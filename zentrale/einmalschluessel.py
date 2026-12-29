@@ -60,16 +60,21 @@ class Einmalschluessel:
         """Das Geheimnis einer App (aus dem Hauptgeheimnis abgeleitet)."""
         return hmac.new(self.hauptgeheimnis().encode(), ("app:" + app_id).encode(), hashlib.sha256).hexdigest()
 
-    def bilden(self, app, rolle, kennung="", name="", klassen=(), kinder=None):
+    def bilden(self, app, rolle, kennung="", name="", klassen=(), kinder=None, **mehr):
         """Ein Schlüssel für die App. klassen: [{id, name}, …].
 
-        kinder: die Namensliste der Klasse ([{id, name}, …]), nur für Apps mit „namensliste“."""
+        kinder: die Namensliste der Klasse ([{id, name}, …]), nur für Apps mit „namensliste“.
+        mehr: weitere Felder, z. B. „hash“ beim Einspielen einer Klasse oder „an“ bei der
+        Übergabe eines Kontos."""
         anmeldung = app["zentrale_anmeldung"]
         inhalt = {"v": VERSION, "app": anmeldung["app"], "rolle": rolle, "id": kennung, "name": name,
                   "klassen": [{"id": k["id"], "name": k["name"]} for k in klassen],
                   "exp": int(time.time()) + GUELTIG, "n": secrets.token_urlsafe(12)}
         if kinder is not None:
             inhalt["kinder"] = [{"id": k["id"], "name": k["name"]} for k in kinder]
+        for feld, wert in mehr.items():
+            if feld not in inhalt:
+                inhalt[feld] = wert
         teil = _b64(json.dumps(inhalt, ensure_ascii=False, separators=(",", ":")).encode())
         sig = hmac.new(self.geheimnis(app["id"]).encode(), teil.encode(), hashlib.sha256).digest()
         return teil + "." + _b64(sig)

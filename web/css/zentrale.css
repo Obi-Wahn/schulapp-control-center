@@ -515,3 +515,6 @@ body.lehrkraft .nur-admin { display: none !important; }
   body.karten-drucken .anmeldekarte { height: 58mm; box-sizing: border-box; }
   @page { size: A4; margin: 12mm; }
 }
+
+/* Klasse löschen: was wo wegfällt */
+.loeschen-liste { margin: .4em 0 1em; padding-left: 1.2em; display: grid; gap: .3em; }

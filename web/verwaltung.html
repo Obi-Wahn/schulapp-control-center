@@ -74,6 +74,7 @@
     <div class="profile-kopf">
       <h2 id="klassen-titel">Klassen</h2>
       <span class="leise" id="klassen-hinweis">Die Schülerinnen und Schüler tippen auf der Startseite den Klassencode ein und sehen dann die Apps ihrer Klasse.</span>
+      <button type="button" class="klein nur-admin" id="schuljahr-knopf">📦 Schuljahreswechsel …</button>
       <button type="button" class="klein haupt" id="klasse-neu-knopf">＋ Klasse anlegen</button>
     </div>
     <div id="klassen-liste" class="klassen-liste"></div>
@@ -391,6 +392,50 @@
       <button type="submit" class="haupt">Speichern</button>
     </div>
   </form>
+</dialog>
+
+<!-- Klasse löschen -->
+<dialog id="klasse-loeschen-dialog">
+  <div class="inhalt">
+    <h2 id="klasse-loeschen-titel">Klasse löschen</h2>
+    <p class="hilfe">Gelöscht wird die Klasse in der Zentrale und in den Apps:</p>
+    <ul id="klasse-loeschen-liste" class="loeschen-liste" aria-live="polite"><li>…</li></ul>
+    <label class="schalter"><input type="checkbox" id="klasse-loeschen-sichern" checked> Vorher sichern (ZIP-Datei auf diesem Gerät)</label>
+    <p class="hilfe">Mit der Sicherung kann ein Admin die Klasse später unter „📦 Schuljahreswechsel“ wieder einspielen.</p>
+    <div id="klasse-loeschen-meldung" class="meldung versteckt" role="status"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" data-schliessen>Abbrechen</button>
+      <button type="button" id="klasse-loeschen-knopf" class="gefahr">Klasse löschen</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Schuljahreswechsel (nur Admin) -->
+<dialog id="schuljahr-dialog" class="breit">
+  <div class="inhalt">
+    <h2>Schuljahreswechsel</h2>
+    <h3>Klassen abschließen</h3>
+    <p class="hilfe">Die angehakten Klassen werden in der Zentrale und in den Apps gelöscht. Konten und Apps bleiben.</p>
+    <div id="schuljahr-klassen" class="auswahl-liste"></div>
+    <label class="schalter"><input type="checkbox" id="schuljahr-sichern" checked> Vorher sichern (eine ZIP-Datei auf diesem Gerät)</label>
+    <div class="dialog-knoepfe links">
+      <button type="button" id="schuljahr-knopf-loeschen" class="gefahr">Angehakte Klassen löschen</button>
+    </div>
+    <h3>Klassen aus einer Sicherung einspielen</h3>
+    <p class="hilfe">Eine Klassen-Sicherung auswählen. Danach zeigt die Zentrale, welche Klassen darin stecken.</p>
+    <input type="file" id="schuljahr-datei" accept=".zip,application/zip">
+    <div id="einspielen-bereich" class="versteckt">
+      <p id="einspielen-info" class="leise"></p>
+      <div id="einspielen-klassen" class="auswahl-liste"></div>
+      <div class="dialog-knoepfe links">
+        <button type="button" id="einspielen-knopf" class="haupt">Angehakte Klassen einspielen</button>
+      </div>
+    </div>
+    <div id="schuljahr-meldung" class="meldung versteckt" role="status"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" class="haupt" data-schliessen>Schließen</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Kinder einer Klasse -->
