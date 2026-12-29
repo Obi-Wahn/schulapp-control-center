@@ -200,7 +200,9 @@ class Zentrale:
             return self.adresse(app, host)
         ziel = [{"id": klasse["id"], "name": klasse["name"]}]
         if klasse.get("kinder"):
-            schluessel = self.schluessel.bilden(app, "kind", sitzung[1]["id"], sitzung[1]["name"], ziel)
+            # Manche Apps (Zeitstrahl-Werkstatt) stellen Gruppen aus der Namensliste zusammen
+            kinder = self.kinder.namen(klasse) if app["zentrale_anmeldung"].get("namensliste") else None
+            schluessel = self.schluessel.bilden(app, "kind", sitzung[1]["id"], sitzung[1]["name"], ziel, kinder)
         else:
             schluessel = self.schluessel.bilden(app, "klasse", klassen=ziel)
         return f"http://{host}:{port}{app['zentrale_anmeldung']['schueler']}#zentrale={schluessel}"
