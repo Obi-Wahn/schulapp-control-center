@@ -1730,14 +1730,14 @@
     }));
     menue.push(eintrag('🧒 Kinder und Anmeldekarten …', () => oeffneKinder(k)));
     menue.push(eintrag('＋ Auswahl als Profil speichern', () => oeffneProfil(null, k.apps)));
+    menue.push(eintrag('💾 Klasse sichern', async () => {
+      toast(`Sichere „${k.name}“ …`);
+      try { toast(`Gesichert: ${await klassenHerunterladen([k.id])}`); } catch (e) { toast(e.message); }
+    }));
     if (k.darf_verwalten) {
       menue.push(eintrag('👥 Lehrkräfte …', () => oeffneKlassenLehrkraefte(k)));
       menue.push(el('hr'));
-      menue.push(eintrag('Klasse löschen', () => {
-        if (confirm(`Die Klasse „${k.name}“ löschen? Der Code ${k.code} gilt dann nicht mehr, die Liste der Kinder wird mitgelöscht. Die Apps und ihre Daten bleiben, wie sie sind.`)) {
-          klassenAktion(k, 'entfernen', {}, 'Klasse gelöscht.');
-        }
-      }, 'gefahr'));
+      menue.push(eintrag('Klasse löschen …', () => oeffneKlasseLoeschen(k), 'gefahr'));
     }
 
     const profilKnoepfe = el('div', { klasse: 'profile-knoepfe' },
@@ -1976,6 +1976,145 @@
     }
   });
 
+  // ---------- Klassen sichern, löschen, einspielen ----------
+
+  // Holt die Sicherung erst ganz, dann speichert der Browser sie. So wird nur gelöscht,
+  // was wirklich gesichert ist. Gibt den Dateinamen zurück.
+  async function klassenHerunterladen(ids) {
+    const antwort = await fetch(`/api/klassen-sicherung?klassen=${encodeURIComponent(ids.join(','))}`, { cache: 'no-store' });
+    if (!antwort.ok) {
+      const inhalt = await antwort.json().catch(() => ({}));
+      throw new Error(inhalt.fehler || 'Die Sicherung hat nicht geklappt.');
+    }
+    const daten = await antwort.blob();
+    const name = (/filename="([^"]+)"/.exec(antwort.headers.get('Content-Disposition') || '') || [])[1] || 'klassen.zip';
+    const url = URL.createObjectURL(daten);
+    const link = el('a', { href: url, download: name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return name;
+  }
+
+  function meldungIn(id, text, art) {
+    $(id).textContent = text || '';
+    $(id).className = `meldung ${art || 'info'}` + (text ? '' : ' versteckt');
+  }
+
+  let loeschKlasse = null;
+  async function oeffneKlasseLoeschen(k) {
+    loeschKlasse = k;
+    $('klasse-loeschen-titel').textContent = `Klasse „${k.name}“ löschen`;
+    $('klasse-loeschen-sichern').checked = true;
+    $('klasse-loeschen-knopf').disabled = true;
+    meldungIn('klasse-loeschen-meldung', '');
+    $('klasse-loeschen-liste').replaceChildren(el('li', { text: '…' }));
+    $('klasse-loeschen-dialog').showModal();
+    try {
+      const v = await api(`/api/klassen/${k.id}/loeschen-vorschau`);
+      const zentrale = `Klassencode ${k.code}` + (v.kinder ? `, ${v.kinder} ${v.kinder === 1 ? 'Kind' : 'Kinder'} mit Anmeldekarten` : '');
+      $('klasse-loeschen-liste').replaceChildren(
+        el('li', {}, el('strong', { text: '🏫 Schulapp-Zentrale: ' }), zentrale),
+        ...v.apps.map((a) => el('li', {}, el('strong', { text: `${a.symbol} ${a.name}: ` }), a.beschreibung)));
+      if (!v.apps.length) $('klasse-loeschen-liste').append(el('li', { klasse: 'leise', text: 'In den Apps liegen keine Daten dieser Klasse.' }));
+      $('klasse-loeschen-knopf').disabled = false;
+    } catch (e) { meldungIn('klasse-loeschen-meldung', e.message, 'fehler'); }
+  }
+  $('klasse-loeschen-knopf').addEventListener('click', async () => {
+    const k = loeschKlasse;
+    $('klasse-loeschen-knopf').disabled = true;
+    try {
+      if ($('klasse-loeschen-sichern').checked) {
+        meldungIn('klasse-loeschen-meldung', 'Sichere die Klasse …');
+        await klassenHerunterladen([k.id]);
+      }
+      meldungIn('klasse-loeschen-meldung', 'Lösche die Klasse …');
+      await api(`/api/klassen/${k.id}/entfernen`, {});
+      $('klasse-loeschen-dialog').close();
+      toast(`Klasse „${k.name}“ gelöscht.`);
+      letzterText = '';
+      laden();
+    } catch (e) {
+      meldungIn('klasse-loeschen-meldung', e.message, 'fehler');
+      $('klasse-loeschen-knopf').disabled = false;
+    }
+  });
+
+  $('schuljahr-knopf').addEventListener('click', () => {
+    const klassen = stand.klassen || [];
+    $('schuljahr-klassen').replaceChildren(...klassen.map((k) => el('label', { klasse: 'schalter' },
+      el('input', { type: 'checkbox', 'data-klasse': k.id }), `${k.name} `,
+      el('span', { klasse: 'leise', text: `· ${k.haupt.name}` + (k.kinder && k.kinder.length ? ` · ${k.kinder.length} Kinder` : '') }))));
+    if (!klassen.length) $('schuljahr-klassen').append(el('span', { klasse: 'leise', text: 'Es gibt keine Klassen.' }));
+    $('schuljahr-sichern').checked = true;
+    $('schuljahr-datei').value = '';
+    $('einspielen-bereich').classList.add('versteckt');
+    meldungIn('schuljahr-meldung', '');
+    $('schuljahr-dialog').showModal();
+  });
+  $('schuljahr-knopf-loeschen').addEventListener('click', async () => {
+    const haken = [...$('schuljahr-klassen').querySelectorAll('[data-klasse]:checked')];
+    if (!haken.length) { meldungIn('schuljahr-meldung', 'Bitte mindestens eine Klasse anhaken.', 'warn'); return; }
+    const ids = haken.map((h) => h.dataset.klasse);
+    const namen = (stand.klassen || []).filter((k) => ids.includes(k.id)).map((k) => k.name);
+    if (!confirm(`${namen.length === 1 ? 'Die Klasse' : `${namen.length} Klassen`} (${namen.join(', ')}) in der Zentrale und in allen Apps löschen?`)) return;
+    try {
+      if ($('schuljahr-sichern').checked) {
+        meldungIn('schuljahr-meldung', 'Sichere die Klassen …');
+        await klassenHerunterladen(ids);
+      }
+      for (const [i, id] of ids.entries()) {
+        meldungIn('schuljahr-meldung', `Lösche ${namen[i]} …`);
+        await api(`/api/klassen/${id}/entfernen`, {});
+      }
+      meldungIn('schuljahr-meldung', `Gelöscht: ${namen.join(', ')}.`, 'gut');
+    } catch (e) { meldungIn('schuljahr-meldung', e.message, 'fehler'); }
+    letzterText = '';
+    await laden();
+    for (const h of [...$('schuljahr-klassen').querySelectorAll('[data-klasse]')]) {
+      if (!(stand.klassen || []).some((k) => k.id === h.dataset.klasse)) h.closest('label').remove();
+    }
+  });
+
+  let klassenHochgeladen = null;
+  $('schuljahr-datei').addEventListener('change', async () => {
+    const datei = $('schuljahr-datei').files[0];
+    $('einspielen-bereich').classList.add('versteckt');
+    if (!datei) return;
+    meldungIn('schuljahr-meldung', `Lade „${datei.name}“ hoch …`);
+    try {
+      const antwort = await fetch('/api/klassen-sicherung/hochladen', {
+        method: 'POST', headers: { 'Content-Type': 'application/zip', 'X-Zentrale': '1' }, body: datei,
+      });
+      const inhalt = await antwort.json().catch(() => ({}));
+      if (!antwort.ok) throw new Error(inhalt.fehler || 'Das Hochladen hat nicht geklappt.');
+      klassenHochgeladen = inhalt;
+    } catch (e) { meldungIn('schuljahr-meldung', e.message, 'fehler'); return; }
+    meldungIn('schuljahr-meldung', '');
+    const erstellt = klassenHochgeladen.erstellt ? new Date(klassenHochgeladen.erstellt) : null;
+    $('einspielen-info').textContent = 'Klassen-Sicherung' + (erstellt ? ` vom ${erstellt.toLocaleDateString('de-DE')}` : '');
+    $('einspielen-klassen').replaceChildren(...klassenHochgeladen.klassen.map((k) => el('label', { klasse: 'schalter' },
+      el('input', { type: 'checkbox', 'data-klasse': k.id, checked: !k.vorhanden, disabled: k.vorhanden }), `${k.name} `,
+      el('span', { klasse: 'leise', text: [k.lehrkraft, k.kinder ? `${k.kinder} Kinder` : '', ...k.apps.map((a) => `${a.name}: ${a.beschreibung}`),
+        k.vorhanden ? 'gibt es hier noch' : ''].filter(Boolean).map((t) => `· ${t}`).join(' ') }))));
+    $('einspielen-bereich').classList.remove('versteckt');
+  });
+  $('einspielen-knopf').addEventListener('click', async () => {
+    const ids = [...$('einspielen-klassen').querySelectorAll('[data-klasse]:checked')].map((h) => h.dataset.klasse);
+    if (!ids.length) { meldungIn('schuljahr-meldung', 'Bitte mindestens eine Klasse anhaken.', 'warn'); return; }
+    meldungIn('schuljahr-meldung', 'Spiele die Klassen ein …');
+    try {
+      const antwort = await api('/api/klassen-sicherung/einspielen', { kennung: klassenHochgeladen.kennung, klassen: ids });
+      const zeilen = antwort.klassen.map((k) => `${k.name} (Code ${k.code})` + (k.hinweise.length ? `: ${k.hinweise.join(' ')}` : ''));
+      meldungIn('schuljahr-meldung', `Wieder da: ${zeilen.join('; ')}`, 'gut');
+      $('einspielen-bereich').classList.add('versteckt');
+      $('schuljahr-datei').value = '';
+    } catch (e) { meldungIn('schuljahr-meldung', e.message, 'fehler'); }
+    letzterText = '';
+    laden();
+  });
+
   // ---------- Konten der Lehrkräfte (nur Admin) ----------
 
   const ROLLEN = { admin: 'Admin', lehrkraft: 'Lehrkraft' };
@@ -2016,8 +2155,11 @@
       knoepfe.append(knopf(`Zu ${ROLLEN[andere]} machen`, () => kontoAktion(konto, 'bearbeiten', { rolle: andere })));
       knoepfe.append(knopf(konto.gesperrt ? 'Entsperren' : 'Sperren',
         () => kontoAktion(konto, 'bearbeiten', { gesperrt: !konto.gesperrt })));
-      knoepfe.append(knopf('Löschen', () => kontoAktion(konto, 'entfernen', {},
-        `Das Konto „${konto.name}“ (${konto.benutzername}) löschen?`), { klasse: 'klein gefahr' }));
+      knoepfe.append(knopf('Löschen', async () => {
+        const antwort = await kontoAktion(konto, 'entfernen', {},
+          `Das Konto „${konto.name}“ (${konto.benutzername}) löschen? Die Klassen und die eigenen Zeitstrahlen in der Zeitstrahl-Werkstatt gehen an dich.`);
+        if (antwort && antwort.hinweise && antwort.hinweise.length) kontenMeldung(antwort.hinweise.join(' '));
+      }, { klasse: 'klein gefahr' }));
     }
     return el('div', { klasse: 'konto-zeile' + (konto.gesperrt ? ' aus' : '') },
       el('div', {},

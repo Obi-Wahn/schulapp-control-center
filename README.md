@@ -156,7 +156,7 @@ Unter **⋯ Mehr → Kinder und Anmeldekarten …** trägt eine Lehrkraft der Kl
 - **Schutz:** Nach 5 falschen Codes für ein Kind muss es 5 Minuten warten, nach 20 falschen Versuchen an einem Gerät eine Minute.
 - **Übersicht:** Im Dialog steht, wer gerade angemeldet ist und wann zuletzt. **Alle abmelden** meldet die ganze Klasse ab, z. B. am Stundenende auf geteilten iPads. Nach einem Neustart der Zentrale melden sich alle neu an.
 - **Ohne Kinderliste** bleibt die Klasse wie oben: Code eintippen, Apps sehen.
-- **Daten:** gespeichert werden der Name, der Zeitpunkt der letzten Anmeldung und Code und Karte nur als Hash. Die Liste sehen nur die Lehrkräfte der Klasse und Admins. Klasse löschen löscht auch die Kinder.
+- **Daten:** gespeichert werden der Name, der Zeitpunkt der letzten Anmeldung und Code und Karte nur als Hash. Die Liste sehen nur die Lehrkräfte der Klasse und Admins. Klasse löschen löscht auch die Kinder (siehe [Klassen sichern und löschen](#klassen-sichern-und-löschen-schuljahreswechsel)).
 
 Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten.
 
@@ -186,6 +186,14 @@ Im **Coding-Wettbewerb** (aktueller Stand):
 - **Kinder:** Klassen und Kinderliste spielen hier keine Rolle. Die Kachel führt auf die Startseite, die Teams melden sich wie bisher selbst an. Laufen mehrere Wettbewerbe, wählen sie ihren dort aus oder scannen den QR-Code ihrer Lehrkraft.
 - **Notzugang:** Das Admin-Passwort aus den Einstellungen sieht weiter alle Wettbewerbe.
 - **Nach dem Update:** den Coding-Wettbewerb aktualisieren und einmal neu starten, damit er das Geheimnis bekommt.
+
+### Klassen sichern und löschen (Schuljahreswechsel)
+
+- **Klasse sichern:** **⋯ Mehr → 💾 Klasse sichern** an der Klasse. Die ZIP-Datei enthält die Klasse aus der Zentrale (mit Kinderliste, Codes nur als Hash) und ihre Daten aus der NetzWerkstatt und der Zeitstrahl-Werkstatt. Das dürfen alle Lehrkräfte der Klasse.
+- **Klasse löschen:** **⋯ Mehr → Klasse löschen …** zeigt, was wo wegfällt, z. B. „NetzWerkstatt: 5 Kinder, 12 Arbeiten“. **Vorher sichern** ist angehakt. Gelöscht wird in der Zentrale und in den Apps. Das darf die Hauptlehrkraft oder ein Admin.
+- **📦 Schuljahreswechsel …** (nur Admin, über der Klassenliste): mehrere Klassen anhaken, in einer ZIP-Datei sichern und löschen. Konten bleiben. Im selben Dialog spielt ein Admin Klassen aus einer Sicherung wieder ein. Ist der Klassencode inzwischen vergeben, bekommt die Klasse einen neuen; gibt es die Hauptlehrkraft nicht mehr, gehört sie dem Admin.
+- **Konto löschen:** Die Klassen und die eigenen Zeitstrahlen der Lehrkraft (Zeitstrahl-Werkstatt) gehen an den Admin, der löscht.
+- **So funktioniert es:** Läuft eine App, sichert, löscht und spielt sie selbst ein (Einmal-Schlüssel wie beim Anmelden). Läuft sie nicht, arbeitet die Zentrale direkt mit den Dateien im App-Ordner. Läuft eine ältere Fassung, bricht die Zentrale mit einem Hinweis ab, statt ihr die Dateien unter den Füßen wegzuziehen. Der Coding-Wettbewerb kennt keine Klassen; Wettbewerbe sichert und löscht man dort selbst.
 
 ## Sicherung und Wiederherstellung
 
@@ -307,6 +315,7 @@ zentrale/dateien.py            ini-, .env- und txt-Dateien ändern, ohne Komment
 zentrale/konfig.py             Eigene Einstellungen und selbst ergänzte Apps
 zentrale/konto.py              Konten, Rollen und Anmeldung der Verwaltung
 zentrale/klassen.py            Klassen mit Klassencode und Lehrkräften
+zentrale/klassensicherung.py   Klassen sichern, löschen und wieder einspielen (mit den Apps)
 zentrale/kinder.py             Kinder einer Klasse, Anmeldekarten und Anmeldung auf der Startseite
 zentrale/einmalschluessel.py   Einmal-Schlüssel: angemeldet in Apps wie die NetzWerkstatt
 zentrale/sicherung.py          Sicherung und Wiederherstellung als ZIP-Datei

@@ -179,7 +179,9 @@ APPS = [
         # Ab NetzWerkstatt v0.12: Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel angemeldet an,
         # jede Klasse hat dort ihre eigene Datei (Ordner netzwerkstatt-klassen)
         "zentrale_anmeldung": {"app": "netzwerkstatt", "umgebung": "NETZWERKSTATT_ZENTRALE_SCHLUESSEL",
-                               "lehrkraft": "/lehrer", "schueler": "/"},
+                               "lehrkraft": "/lehrer", "schueler": "/",
+                               # Daten je Klasse (Sichern/Löschen je Klasse), relativ zum App-Ordner
+                               "klassen_daten": "netzwerkstatt-klassen/{id}.json"},
         # Wo die App ihr Passwort speichert, damit die Verwaltung es auf Klick zeigen kann
         "passwort_datei": ("netzwerkstatt-daten.json", "teacherPassword"),
         "update": "release_paket",
@@ -219,7 +221,10 @@ APPS = [
         # (daten/lehrkraefte). Der Schlüssel eines Kindes bringt die Namensliste der Klasse mit,
         # damit die Gruppe sich daraus zusammenstellt.
         "zentrale_anmeldung": {"app": "zeitstrahl-werkstatt", "umgebung": "ZEITSTRAHL_ZENTRALE_SCHLUESSEL",
-                               "lehrkraft": "/zentrale.html", "schueler": "/zentrale.html", "namensliste": True},
+                               "lehrkraft": "/zentrale.html", "schueler": "/zentrale.html", "namensliste": True,
+                               "klassen_daten": "daten/klassen/{id}",
+                               # eigene Zeitstrahlen je Lehrkraft: gehen beim Löschen des Kontos an den Admin
+                               "konten_daten": "daten/lehrkraefte/{id}/zeitstrahlen"},
         "update": "zweig",
         "geschuetzt": ["daten", "einstellungen.txt"],
         # daten/sicherungen sind die eigenen Tageskopien der Werkstatt

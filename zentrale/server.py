@@ -17,7 +17,7 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import (aktualisieren, einstellungen, katalog, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
+from . import (aktualisieren, einstellungen, katalog, klassensicherung, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, zip_apps)
 from .einmalschluessel import Einmalschluessel
 from .kinder import Kinder
@@ -1006,6 +1006,60 @@ class Zentrale:
             raise
         return pfad
 
+    def klassen_sicherung_erstellen(self, konto, klassen_ids):
+        """Klassen-Sicherung in eine Hilfsdatei; gibt (Pfad, Dateiname) zurück."""
+        os.makedirs(self.sicherungen_ordner, exist_ok=True)
+        fd, pfad = tempfile.mkstemp(prefix=".tmp-klassen-", suffix=".zip", dir=self.sicherungen_ordner)
+        os.close(fd)
+        try:
+            klassensicherung.erstellen(self, konto, klassen_ids, pfad)
+            klassen = [self.klassen.klasse(k) for k in dict.fromkeys(klassen_ids)]
+        except BaseException:
+            os.unlink(pfad)
+            raise
+        return pfad, klassensicherung.dateiname(klassen)
+
+    def klassen_sicherung_hochladen(self, quelle, laenge):
+        """Nimmt eine hochgeladene Klassen-Sicherung an und sagt, welche Klassen drin sind."""
+        if laenge <= 0:
+            raise ValueError("Bitte eine Sicherungsdatei auswählen.")
+        if laenge > MAX_SICHERUNG:
+            raise ValueError("Die Datei ist zu groß.")
+        os.makedirs(self.sicherungen_ordner, exist_ok=True)
+        self._alte_uploads_entfernen()
+        fd, pfad = tempfile.mkstemp(prefix=".tmp-klassen-hochgeladen-", suffix=".zip", dir=self.sicherungen_ordner)
+        try:
+            with os.fdopen(fd, "wb") as aus:
+                rest = laenge
+                while rest > 0:
+                    stueck = quelle.read(min(rest, 1024 * 1024))
+                    if not stueck:
+                        raise ValueError("Das Hochladen wurde abgebrochen.")
+                    aus.write(stueck)
+                    rest -= len(stueck)
+            vorschau = klassensicherung.vorschau(self, klassensicherung.lesen(pfad))
+        except BaseException:
+            os.unlink(pfad)
+            raise
+        kennung = secrets.token_urlsafe(16)
+        self.hochgeladen[kennung] = (pfad, time.time())
+        return {"kennung": kennung, **vorschau}
+
+    def klassen_einspielen(self, konto, kennung, klassen_ids):
+        eintrag = self.hochgeladen.get(str(kennung or ""))
+        if not eintrag:
+            raise ValueError("Die hochgeladene Sicherung ist nicht mehr da. Bitte noch einmal hochladen.")
+        if not isinstance(klassen_ids, list):
+            raise ValueError("Ungültige Auswahl.")
+        with self.sperre:
+            ergebnis = klassensicherung.wiederherstellen(self, konto, eintrag[0], [str(k) for k in klassen_ids])
+        self.hochgeladen.pop(kennung, None)
+        try:
+            os.unlink(eintrag[0])
+        except OSError:
+            pass
+        return {"klassen": ergebnis}
+
     def _alte_uploads_entfernen(self):
         for ablage in (self.hochgeladen, self.zip_hochgeladen):
             for kennung, (pfad, zeit) in list(ablage.items()):
@@ -1183,7 +1237,8 @@ AKTIONEN = {
 # Was eine Lehrkraft (Rolle „lehrkraft“) in der Verwaltung darf. Alles andere
 # nur ein Admin. Geprüft wird bei jeder Anfrage, nicht nur in der Oberfläche.
 LEHRKRAFT_DARF = {
-    "GET": (r"/api/verwaltung", r"/api/zustand", r"/api/ich", r"/api/apps/[a-z0-9-]+/passwort"),
+    "GET": (r"/api/verwaltung", r"/api/zustand", r"/api/ich", r"/api/apps/[a-z0-9-]+/passwort",
+            r"/api/klassen-sicherung", r"/api/klassen/[0-9a-f]+/loeschen-vorschau"),
     "POST": (r"/api/abmelden", r"/api/ich", r"/api/ich/passwort", r"/api/alle-zeigen",
              r"/api/apps/[a-z0-9-]+/starten", r"/api/profile", r"/api/profile/[a-z0-9-]+/(anwenden|entfernen)",
              r"/api/klassen", r"/api/klassen/[0-9a-f]+/[a-z-]+", r"/api/klassen/[0-9a-f]+/kinder/[0-9a-f]+/[a-z-]+"),
@@ -1473,6 +1528,11 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, z.sicherung_teile())
             if pfad == "/api/sicherung/herunterladen":
                 return self.sicherung_senden()
+            if pfad == "/api/klassen-sicherung":
+                return self.klassen_sicherung_senden()
+            m = re.match(r"^/api/klassen/([0-9a-f]+)/loeschen-vorschau$", pfad)
+            if m:
+                return self.senden(200, klassensicherung.uebersicht(z, self.ich(), m.group(1)))
             m = re.match(r"^/api/apps/([a-z0-9-]+)/(einstellungen|protokoll|protokoll-offen|passwort|pin)$", pfad)
             if m:
                 if m.group(2) in ("protokoll", "protokoll-offen"):
@@ -1488,11 +1548,32 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                         return self.fehler(403, "Dieses Passwort sieht nur ein Admin der Zentrale.")
                     return self.senden(200, {"passwort": z.app_passwort(m.group(1))})
                 return self.senden(200, z.einstellungen_lesen(m.group(1)))
+        except PermissionError as fehler:
+            return self.fehler(403, str(fehler))
         except LookupError as fehler:
             return self.fehler(404, str(fehler))
         except ValueError as fehler:
             return self.fehler(400, str(fehler))
         return self.fehler(404, "Nicht gefunden.")
+
+    def klassen_sicherung_senden(self):
+        """Sicherung einer oder mehrerer Klassen als Download."""
+        abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        klassen_ids = [k for k in ",".join(abfrage.get("klassen", [])).split(",") if k]
+        pfad, name = self.zentrale.klassen_sicherung_erstellen(self.ich(), klassen_ids)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(os.path.getsize(pfad)))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if self.command != "HEAD":
+                with open(pfad, "rb") as datei:
+                    shutil.copyfileobj(datei, self.wfile, 1024 * 1024)
+        finally:
+            os.unlink(pfad)
 
     def sicherung_senden(self):
         """Die Sicherung als Download, Stück für Stück (mit PDFs kann sie groß sein)."""
@@ -1527,6 +1608,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             return self.fehler(403, "Die Verwaltung geht nur am Lehrer-PC.")
         if pfad == "/api/sicherung/hochladen":
             return self.sicherung_annehmen()
+        if pfad == "/api/klassen-sicherung/hochladen":
+            return self.sicherung_annehmen(klassen=True)
         if pfad == "/api/zip/hochladen":
             return self.sicherung_annehmen(zip_app=True)
         try:
@@ -1563,7 +1646,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 if aktion == "entfernen":
                     z.konto.entfernen(konto_id, ich["id"])
                     z.klassen.konto_entfernt(konto_id, ich["id"])
-                    return self.senden(200, {"ok": True})
+                    return self.senden(200, {"ok": True, "hinweise": klassensicherung.konto_uebergeben(z, konto_id, ich["id"])})
                 felder = {k: daten[k] for k in ("name", "benutzername", "rolle", "gesperrt") if k in daten}
                 return self.senden(200, z.konto.bearbeiten(konto_id, ich["id"], **felder))
             if pfad == "/api/abmelden":
@@ -1617,6 +1700,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 z.profil_fuer(m.group(1), ich)
                 z.konfig.profil_entfernen(m.group(1))
                 return self.senden(200, {"ok": True})
+            if pfad == "/api/klassen-sicherung/einspielen":
+                return self.senden(200, z.klassen_einspielen(ich, daten.get("kennung"), daten.get("klassen")))
             if pfad == "/api/klassen":
                 klasse = z.klassen.anlegen(ich, daten.get("name"))
                 return self.senden(200, {"id": klasse["id"], "code": klasse["code"]})
@@ -1652,7 +1737,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 elif aktion == "lehrkraefte":
                     z.klassen.lehrkraefte_setzen(ich, klassen_id, daten.get("zugriff"), daten.get("haupt"))
                 else:
-                    z.klassen.entfernen(ich, klassen_id)
+                    klassensicherung.loeschen(z, ich, klassen_id)
                 return self.senden(200, {"ok": True})
             if pfad == "/api/github-pruefen":
                 return self.senden(200, z.github_pruefen(daten.get("repo")))
@@ -1683,7 +1768,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         return self.fehler(404, "Nicht gefunden.")
 
 
-    def sicherung_annehmen(self, zip_app=False):
+    def sicherung_annehmen(self, zip_app=False, klassen=False):
         """Hochgeladene Sicherung oder ZIP-Datei einer HTML-App: Der Körper ist die ZIP-Datei selbst."""
         try:
             laenge = int(self.headers.get("Content-Length") or 0)
@@ -1693,6 +1778,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return None
         try:
+            if klassen:
+                return self.senden(200, self.zentrale.klassen_sicherung_hochladen(self.rfile, laenge))
             if zip_app:
                 name = urllib.parse.unquote(self.headers.get("X-Dateiname") or "")
                 return self.senden(200, self.zentrale.zip_hochladen(self.rfile, laenge, name))

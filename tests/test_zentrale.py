@@ -1,5 +1,6 @@
 """Tests der Schulapp-Zentrale. Aufruf im Hauptordner:  python3 -m unittest -v"""
 
+import http.server
 import io
 import json
 import re
@@ -20,7 +21,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, kinder as kinder_modul, klassen as klassen_modul, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3098,3 +3099,175 @@ class ZipAppTest(unittest.TestCase):
         status, ergebnis = post(f"/api/apps/{antwort['id']}/zip", json.dumps({"kennung": info["kennung"]}).encode())
         self.assertEqual(status, 200, ergebnis)
         self.assertEqual(post("/api/zip/hochladen", b"kein zip", zip_kopf)[0], 400)
+
+
+class KlassenSicherungTest(unittest.TestCase):
+    """Klassen sichern, löschen und wieder einspielen (Schuljahreswechsel)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.admin = self.z.konto.konto(self.z.konto.einrichten("Herr Wagner", "wagner", "geheim12"))
+        self.mueller = self.z.konto.konto(self.z.konto.anlegen("Frau Müller", "mueller")[0])
+        self.becker = self.z.konto.konto(self.z.konto.anlegen("Herr Becker", "becker")[0])
+        self.k5a = self.z.klassen.anlegen(self.mueller, "5a", ["netzwerkstatt", "zeitstrahl-werkstatt"])
+        self.z.klassen.lehrkraefte_setzen(self.mueller, self.k5a["id"], [self.becker["id"]], self.mueller["id"])
+        self.z.kinder.hinzufuegen(self.mueller, self.k5a["id"], ["Mia", "Ben"])
+        # Beide Apps installiert, keine läuft: Die Zentrale arbeitet mit den Dateien
+        self.nw_ordner = os.path.join(self.tmp, "nw")
+        self.zs_ordner = os.path.join(self.tmp, "zs")
+        ordner = {"netzwerkstatt": self.nw_ordner, "zeitstrahl-werkstatt": self.zs_ordner}
+        for pfad in ordner.values():
+            os.makedirs(pfad)
+        self.z.ordner = lambda app: ordner.get(app["id"])
+        self.z.prozesse.laeuft = lambda app_id: False
+        kid = self.k5a["id"]
+        os.makedirs(os.path.join(self.nw_ordner, "netzwerkstatt-klassen"))
+        with open(os.path.join(self.nw_ordner, "netzwerkstatt-klassen", kid + ".json"), "w") as d:
+            json.dump({"students": [{"name": "Mia"}, {"name": "Lehrkraft", "teacher": True}],
+                       "works": {"s1": {"t1": {}, "t2": {}}}, "customTasks": []}, d)
+        zs = os.path.join(self.zs_ordner, "daten", "klassen", kid)
+        os.makedirs(os.path.join(zs, "abgaben"))
+        with open(os.path.join(zs, "aufgabe.json"), "w") as d:
+            json.dump({"thema": "Reformation", "freigabeVon": self.mueller["id"]}, d)
+        with open(os.path.join(zs, "abgaben", "luthers-weg-K7M2X.json"), "w") as d:
+            d.write("{}")
+
+    def zip_bauen(self, konto, ids):
+        pfad = os.path.join(self.tmp, "sicherung.zip")
+        klassensicherung.erstellen(self.z, konto, ids, pfad)
+        return pfad
+
+    def test_loeschen_vorschau_und_rechte(self):
+        v = klassensicherung.uebersicht(self.z, self.mueller, self.k5a["id"])
+        self.assertEqual(v["kinder"], 2)
+        self.assertEqual({a["app"]: a["beschreibung"] for a in v["apps"]},
+                         {"netzwerkstatt": "1 Kind, 2 Arbeiten", "zeitstrahl-werkstatt": "1 Zeitstrahl der Gruppen"})
+        # Mitbetreuen heißt nicht löschen
+        with self.assertRaises(PermissionError):
+            klassensicherung.uebersicht(self.z, self.becker, self.k5a["id"])
+        with self.assertRaises(PermissionError):
+            klassensicherung.loeschen(self.z, self.becker, self.k5a["id"])
+        # Sichern darf sie
+        self.zip_bauen(self.becker, [self.k5a["id"]])
+        # Die Rechte gelten auch über die Verwaltung
+        self.becker = {**self.becker, "muss_aendern": False}
+        self.assertIsNone(server.darf(self.becker, "GET", f"/api/klassen/{self.k5a['id']}/loeschen-vorschau"))
+        self.assertIsNone(server.darf(self.becker, "GET", "/api/klassen-sicherung"))
+        self.assertIsNotNone(server.darf(self.becker, "POST", "/api/klassen-sicherung/hochladen"))
+        self.assertIsNotNone(server.darf(self.becker, "POST", "/api/klassen-sicherung/einspielen"))
+
+    def test_sichern_loeschen_einspielen(self):
+        kid = self.k5a["id"]
+        pfad = self.zip_bauen(self.mueller, [kid])
+        with zipfile.ZipFile(pfad) as zip_:
+            namen = set(zip_.namelist())
+        self.assertIn(f"klassen/{kid}/netzwerkstatt/{kid}.json", namen)
+        self.assertIn(f"klassen/{kid}/zeitstrahl-werkstatt/abgaben/luthers-weg-K7M2X.json", namen)
+
+        klassensicherung.loeschen(self.z, self.mueller, kid)
+        self.assertFalse(os.path.exists(os.path.join(self.nw_ordner, "netzwerkstatt-klassen", kid + ".json")))
+        self.assertFalse(os.path.exists(os.path.join(self.zs_ordner, "daten", "klassen", kid)))
+        self.assertEqual(self.z.klassen.liste, [])
+
+        # Einspielen nur als Admin; Frau Müller ist danach wieder Hauptlehrkraft
+        with self.assertRaises(PermissionError):
+            klassensicherung.wiederherstellen(self.z, self.mueller, pfad, [kid])
+        inhalt = klassensicherung.vorschau(self.z, klassensicherung.lesen(pfad))
+        self.assertEqual(inhalt["klassen"][0]["lehrkraft"], "Frau Müller")
+        self.assertFalse(inhalt["klassen"][0]["vorhanden"])
+        ergebnis = klassensicherung.wiederherstellen(self.z, self.admin, pfad, [kid])
+        self.assertEqual((ergebnis[0]["name"], ergebnis[0]["hinweise"]), ("5a", []))
+        klasse = self.z.klassen.klasse(kid)
+        self.assertEqual((klasse["haupt"], klasse["zugriff"], klasse["code"]),
+                         (self.mueller["id"], [self.becker["id"]], self.k5a["code"]))
+        self.assertEqual([k["name"] for k in klasse["kinder"]], ["Mia", "Ben"])
+        self.assertTrue(os.path.exists(os.path.join(self.nw_ordner, "netzwerkstatt-klassen", kid + ".json")))
+        self.assertTrue(os.path.exists(os.path.join(self.zs_ordner, "daten", "klassen", kid, "abgaben", "luthers-weg-K7M2X.json")))
+        # Ein zweites Mal geht nicht, solange es die Klasse gibt
+        with self.assertRaises(ValueError):
+            klassensicherung.wiederherstellen(self.z, self.admin, pfad, [kid])
+
+    def test_einspielen_ohne_lehrkraft_und_mit_vergebenem_code(self):
+        kid = self.k5a["id"]
+        pfad = self.zip_bauen(self.admin, [kid])
+        klassensicherung.loeschen(self.z, self.admin, kid)
+        self.z.konto.entfernen(self.mueller["id"], self.admin["id"])
+        neu = self.z.klassen.anlegen(self.admin, "6b", [])
+        neu["code"] = self.k5a["code"]  # inzwischen vergeben
+        hinweise = klassensicherung.wiederherstellen(self.z, self.admin, pfad, [kid])[0]["hinweise"]
+        klasse = self.z.klassen.klasse(kid)
+        self.assertEqual(klasse["haupt"], self.admin["id"])
+        self.assertNotEqual(klasse["code"], self.k5a["code"])
+        self.assertEqual(len(hinweise), 2)
+
+    def test_kaputte_sicherung(self):
+        boese = os.path.join(self.tmp, "boese.zip")
+        with zipfile.ZipFile(boese, "w") as zip_:
+            zip_.writestr(klassensicherung.INHALT, json.dumps({"typ": "klassen-sicherung", "klassen": []}))
+            zip_.writestr("klassen/../../x", "x")
+        with self.assertRaises(ValueError):
+            klassensicherung.lesen(boese)
+        with zipfile.ZipFile(boese, "w") as zip_:
+            zip_.writestr("sicherung.json", "{}")
+        with self.assertRaises(ValueError):
+            klassensicherung.lesen(boese)
+
+    def test_laufende_app(self):
+        # Läuft die App, übernimmt sie Sichern und Löschen selbst
+        aufrufe = []
+        kid = self.k5a["id"]
+
+        class App(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.antwort({"app": "netzwerkstatt", "zentrale": 1, "zentraleAktiv": True})
+
+            def do_POST(self):
+                daten = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                inhalt = schluessel_lesen(daten["key"], geheim)
+                aufrufe.append((self.path, inhalt["rolle"], inhalt["klassen"]))
+                if inhalt["rolle"] == "klasse-sichern":
+                    return self.antwort({"ok": True, "dateien": {kid + ".json": "e30="}, "beschreibung": "3 Kinder, 4 Arbeiten"})
+                self.antwort({"ok": True})
+
+            def antwort(self, wert):
+                text = json.dumps(wert).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(text)))
+                self.end_headers()
+                self.wfile.write(text)
+
+        geheim = self.z.schluessel.geheimnis("netzwerkstatt")
+        port = freier_port()
+        httpd = http.server.HTTPServer(("127.0.0.1", port), App)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.z.prozesse.laeuft = lambda app_id: app_id == "netzwerkstatt"
+        with mock.patch.object(einstellungen, "port", lambda app, ordner, konfig: port):
+            v = klassensicherung.uebersicht(self.z, self.mueller, kid)
+            self.assertIn({"app": "netzwerkstatt", "name": "NetzWerkstatt", "symbol": self.z.app("netzwerkstatt")["symbol"],
+                           "beschreibung": "3 Kinder, 4 Arbeiten"}, v["apps"])
+            klassensicherung.loeschen(self.z, self.mueller, kid)
+        self.assertEqual(aufrufe[-1], ("/api/zentrale/klasse", "klasse-loeschen", [{"id": kid, "name": "5a"}]))
+        # Die Datei rührt die Zentrale dann nicht an, das macht die App
+        self.assertTrue(os.path.exists(os.path.join(self.nw_ordner, "netzwerkstatt-klassen", kid + ".json")))
+
+    def test_konto_geloescht_zeitstrahlen_an_admin(self):
+        eigene = os.path.join(self.zs_ordner, "daten", "lehrkraefte")
+        for konto, namen in ((self.mueller["id"], ["luthers-weg.json", "_reihenfolge.json"]), (self.admin["id"], ["luthers-weg.json"])):
+            os.makedirs(os.path.join(eigene, konto, "zeitstrahlen"))
+            for name in namen:
+                with open(os.path.join(eigene, konto, "zeitstrahlen", name), "w") as d:
+                    d.write(konto)
+        hinweise = klassensicherung.konto_uebergeben(self.z, self.mueller["id"], self.admin["id"])
+        self.assertEqual(hinweise, [])
+        self.assertEqual(sorted(os.listdir(os.path.join(eigene, self.admin["id"], "zeitstrahlen"))),
+                         ["luthers-weg-2.json", "luthers-weg.json"])
+        self.assertFalse(os.path.exists(os.path.join(eigene, self.mueller["id"])))
+        with open(os.path.join(self.zs_ordner, "daten", "klassen", self.k5a["id"], "aufgabe.json")) as d:
+            self.assertEqual(json.load(d)["freigabeVon"], self.admin["id"])
