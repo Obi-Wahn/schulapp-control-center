@@ -447,4 +447,7 @@ def eigene_app_beschreibung(eintrag):
                    argumente=[], port=("fest", eintrag.get("port")),
                    standard_port=eintrag.get("port"), pfad_schueler=eintrag.get("pfad") or "/",
                    pfad_lehrkraft=eintrag.get("pfad") or "/", ordner_fest=eintrag.get("ordner"))
+        anmeldung = katalog.ZENTRALE_ANMELDUNG_NACH_REPO.get(str(eintrag.get("repo") or "").lower())
+        if anmeldung:
+            app["zentrale_anmeldung"] = dict(anmeldung)
     return app

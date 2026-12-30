@@ -176,6 +176,8 @@ class Zentrale:
         port = self.mit_schluessel(app)
         if not port:
             return self.admin_adresse(app, host) or self.adresse(app, host, "lehrkraft")
+        if self.konfig.app_werte(app_id).get("offene_uebergaben"):
+            threading.Thread(target=klassensicherung.uebergaben_nachholen, args=(self, app), daemon=True).start()
         rolle = "admin" if konto["rolle"] == ADMIN else "lehrkraft"
         schluessel = self.schluessel.bilden(app, rolle, konto["id"], konto["name"], self.klassen.fuer(konto))
         return f"http://{host}:{port}{app['zentrale_anmeldung']['lehrkraft']}#zentrale={schluessel}"
@@ -393,6 +395,17 @@ class Zentrale:
         app = self.app(app_id)
         self._pin_vor_erstem_start(app)
         self.prozesse.starten(app, self.ordner(app), self.konfig)
+        if (self.konfig.app_werte(app_id).get("offene_uebergaben")):
+            threading.Thread(target=self._uebergaben_nach_start, args=(app,), daemon=True).start()
+
+    def _uebergaben_nach_start(self, app, warten=60):
+        """Gelöschte Konten an die gerade gestartete App melden, sobald sie Schlüssel annimmt."""
+        ende = time.time() + warten
+        while time.time() < ende:
+            if self.mit_schluessel(app):
+                klassensicherung.uebergaben_nachholen(self, app)
+                return
+            time.sleep(2)
 
     def stoppen(self, app_id):
         self.prozesse.stoppen(app_id)
