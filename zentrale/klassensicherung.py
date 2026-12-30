@@ -358,6 +358,9 @@ def konto_uebergeben(z, alt, neu):
     hinweise = []
     for app in z.konfig.alle_apps():
         anmeldung = app.get("zentrale_anmeldung") or {}
+        if anmeldung.get("konten_nachholen"):
+            _konto_spaeter(z, app, alt, neu)
+            continue
         if not anmeldung.get("konten_daten") and not anmeldung.get("konten_datenbank"):
             continue
         ordner = z.ordner(app)
@@ -374,6 +377,34 @@ def konto_uebergeben(z, alt, neu):
         except (KlassenFehler, OSError, sqlite3.Error) as fehler:
             hinweise.append(str(fehler))
     return hinweise
+
+
+def _konto_spaeter(z, app, alt, neu):
+    """Apps, deren Daten die Zentrale nicht selbst ändert (DigiLernbühne): Die Übergabe wird
+    gemerkt und gleich oder nach dem nächsten Start geschickt."""
+    offen = [list(p) for p in z.konfig.app_werte(app["id"]).get("offene_uebergaben") or []]
+    # Wer schon an „alt“ übergeben sollte, gibt jetzt an „neu“
+    offen = [[a, neu if n == alt else n] for a, n in offen]
+    offen.append([alt, neu])
+    z.konfig.app_setzen(app["id"], offene_uebergaben=offen)
+    uebergaben_nachholen(z, app)
+
+
+def uebergaben_nachholen(z, app):
+    """Schickt gemerkte Übergaben an die laufende App. Was nicht klappt, bleibt gemerkt."""
+    offen = z.konfig.app_werte(app["id"]).get("offene_uebergaben") or []
+    if not offen:
+        return
+    port = z.mit_schluessel(app)
+    if not port:
+        return
+    rest = []
+    for alt, neu in offen:
+        try:
+            _aufruf(z, app, port, "/api/zentrale/konto", "konto-uebergeben", kennung=alt, an=neu)
+        except KlassenFehler:
+            rest.append([alt, neu])
+    z.konfig.app_setzen(app["id"], offene_uebergaben=rest or None)
 
 
 def _konto_datenbank_uebergeben(z, app, ordner, alt, neu):

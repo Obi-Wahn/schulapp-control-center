@@ -187,12 +187,20 @@ Im **Coding-Wettbewerb** (aktueller Stand):
 - **Notzugang:** Das Admin-Passwort aus den Einstellungen sieht weiter alle Wettbewerbe.
 - **Nach dem Update:** den Coding-Wettbewerb aktualisieren und einmal neu starten, damit er das Geheimnis bekommt.
 
+In der **DigiLernbühne** (selbst ergänzt „Von GitHub“, sobald ihre Fassung das kann; die Zentrale erkennt sie am Repo):
+
+- **Lehrkräfte:** **🔑 Admin-Bereich** öffnet die Lehrkraft-Seite mit dem eigenen Konto, ohne PIN. Ein Admin der Zentrale wird dort die Verwaltung.
+- **Kinder:** Die Lehrkraft wählt beim Anlegen einer Tafel ihre Klasse. Ein angemeldetes Kind tippt die Kachel an und landet mit seinem Namen direkt in der Tafel seiner Klasse, ohne Raumcode. Die DigiLernbühne speichert von den Kindern weiter nichts.
+- **Notzugang:** Die PIN (in der Zentrale unter **🔑 Lehrer-PIN**) gilt weiter. Raumcode und freie Namen gehen wie bisher.
+- **Konto löschen:** Vorlagen und Verläufe gehen an den Admin. Läuft die DigiLernbühne gerade nicht, holt die Zentrale das beim nächsten Start nach.
+- **Nach dem Update:** die DigiLernbühne aktualisieren und einmal neu starten, damit sie das Geheimnis bekommt.
+
 ### Klassen sichern und löschen (Schuljahreswechsel)
 
 - **Klasse sichern:** **⋯ Mehr → 💾 Klasse sichern** an der Klasse. Die ZIP-Datei enthält die Klasse aus der Zentrale (mit Kinderliste, Codes nur als Hash) und ihre Daten aus der NetzWerkstatt und der Zeitstrahl-Werkstatt. Das dürfen alle Lehrkräfte der Klasse.
 - **Klasse löschen:** **⋯ Mehr → Klasse löschen …** zeigt, was wo wegfällt, z. B. „NetzWerkstatt: 5 Kinder, 12 Arbeiten“. **Vorher sichern** ist angehakt. Gelöscht wird in der Zentrale und in den Apps. Das darf die Hauptlehrkraft oder ein Admin.
 - **📦 Schuljahreswechsel …** (nur Admin, über der Klassenliste): mehrere Klassen anhaken, in einer ZIP-Datei sichern und löschen. Konten bleiben. Im selben Dialog spielt ein Admin Klassen aus einer Sicherung wieder ein. Ist der Klassencode inzwischen vergeben, bekommt die Klasse einen neuen; gibt es die Hauptlehrkraft nicht mehr, gehört sie dem Admin.
-- **Konto löschen:** Die Klassen, die eigenen Zeitstrahlen (Zeitstrahl-Werkstatt) und die eigenen Wettbewerbe (Coding-Wettbewerb) der Lehrkraft gehen an den Admin, der löscht. Wettbewerbe, die sie nur mitbetreut hat, bleiben bei ihrem Besitzer.
+- **Konto löschen:** Die Klassen, die eigenen Zeitstrahlen (Zeitstrahl-Werkstatt) und die eigenen Wettbewerbe (Coding-Wettbewerb) und die Vorlagen und Verläufe (DigiLernbühne) der Lehrkraft gehen an den Admin, der löscht. Wettbewerbe, die sie nur mitbetreut hat, bleiben bei ihrem Besitzer.
 - **So funktioniert es:** Läuft eine App, sichert, löscht und spielt sie selbst ein (Einmal-Schlüssel wie beim Anmelden). Läuft sie nicht, arbeitet die Zentrale direkt mit den Dateien im App-Ordner. Läuft eine ältere Fassung, bricht die Zentrale mit einem Hinweis ab, statt ihr die Dateien unter den Füßen wegzuziehen. Der Coding-Wettbewerb kennt keine Klassen; Wettbewerbe sichert und löscht man dort selbst.
 
 ## Sicherung und Wiederherstellung

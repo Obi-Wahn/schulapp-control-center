@@ -3285,6 +3285,42 @@ class KlassenSicherungTest(unittest.TestCase):
         self.assertEqual([z[0] for z in db.execute("SELECT konto FROM lehrkraefte")], [b])
         db.close()
 
+    def test_digilernbuehne_erkannt_und_uebergabe_nachgeholt(self):
+        """Selbst ergänzte DigiLernbühne: Anmeldung über das Repo erkannt, gelöschte Konten
+        werden gemerkt und geschickt, sobald sie läuft und Schlüssel annimmt."""
+        dlb = self.z.konfig.eigene_app_speichern({"name": "DigiLernbühne", "art": "server", "quelle": "release",
+                                                  "repo": "https://github.com/Obi-Wahn/digilernbuehne",
+                                                  "befehl": "{programm} -addr :{port}", "port": 8600})
+        app = self.z.app(dlb)
+        self.assertEqual(app["zentrale_anmeldung"]["umgebung"], "DIGILERNBUEHNE_ZENTRALE_SCHLUESSEL")
+        self.assertIn("DIGILERNBUEHNE_ZENTRALE_SCHLUESSEL", self.z._app_umgebung(app))
+        andere = self.z.konfig.eigene_app_speichern({"name": "Etwas", "art": "server", "repo": "Obi-Wahn/etwas",
+                                                     "befehl": "x", "port": 8700})
+        self.assertNotIn("zentrale_anmeldung", self.z.app(andere))
+
+        aufrufe = []
+
+        def aufruf(z, app, port, pfad, rolle, klasse=None, **mehr):
+            aufrufe.append((app["id"], pfad, rolle, mehr))
+            return {"ok": True}
+
+        laeuft = {"port": None}
+        with mock.patch.object(self.z, "mit_schluessel", lambda app: laeuft["port"] if app["id"] == dlb else None), \
+                mock.patch.object(klassensicherung, "_aufruf", aufruf):
+            # Läuft nicht: gemerkt, kein Hinweis
+            self.assertEqual(klassensicherung.konto_uebergeben(self.z, self.becker["id"], self.mueller["id"]), [])
+            klassensicherung.konto_uebergeben(self.z, self.mueller["id"], self.admin["id"])
+            self.assertEqual(aufrufe, [])
+            self.assertEqual(self.z.konfig.app_werte(dlb)["offene_uebergaben"],
+                             [[self.becker["id"], self.admin["id"]], [self.mueller["id"], self.admin["id"]]])
+            # Läuft: beides geschickt, nichts mehr offen
+            laeuft["port"] = 8600
+            klassensicherung.uebergaben_nachholen(self.z, app)
+        self.assertEqual([(a[2], a[3]["kennung"], a[3]["an"]) for a in aufrufe],
+                         [("konto-uebergeben", self.becker["id"], self.admin["id"]),
+                          ("konto-uebergeben", self.mueller["id"], self.admin["id"])])
+        self.assertNotIn("offene_uebergaben", self.z.konfig.app_werte(dlb))
+
     def test_konto_geloescht_wettbewerb_laeuft(self):
         """Läuft er, schickt die Zentrale einen Einmal-Schlüssel mit Rolle „konto-uebergeben“."""
         wb = os.path.join(self.tmp, "wb")

@@ -73,6 +73,18 @@ def node_hinweis():
     return "Bitte von nodejs.org die Version „LTS“ installieren."
 
 
+# Selbst ergänzte Apps (von GitHub), die die Anmeldung der Zentrale kennen. Erkannt am Repo,
+# ohne Datei im Repo der App. Die Kachel und „Admin-Bereich“ bringen dann Einmal-Schlüssel mit.
+ZENTRALE_ANMELDUNG_NACH_REPO = {
+    # Lehrkräfte kommen mit ihrem Konto an, Kinder mit ihrem Namen direkt in die Tafel ihrer
+    # Klasse. Wird ein Konto gelöscht, gehen seine Vorlagen und Verläufe an den Admin; läuft die
+    # DigiLernbühne gerade nicht, holt die Zentrale das nach.
+    "obi-wahn/digilernbuehne": {"app": "digilernbuehne", "umgebung": "DIGILERNBUEHNE_ZENTRALE_SCHLUESSEL",
+                                "lehrkraft": "/lehrkraft", "schueler": "/schueler",
+                                "konten_nachholen": True},
+}
+
+
 APPS = [
     {
         "id": "maus-und-tastatur-training",
