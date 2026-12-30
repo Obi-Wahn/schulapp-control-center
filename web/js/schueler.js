@@ -162,7 +162,16 @@
     $('qr-hinweis').classList.toggle('versteckt', !adresse);
     $('qr-fehlt').classList.toggle('versteckt', !!adresse);
     $('qr-bild').innerHTML = ziel ? NWQR.svg(ziel, 360) : '';
-    $('qr-adresse').textContent = adresse ? adresse.replace(/\/$/, '') + (klasse ? `  ·  Code ${klasse.code}` : '') : 'Adresse nicht erkannt';
+    // Adresse und Code sind eigene Zeilen, damit die Adresse nicht mittendrin umbricht
+    const teile = adresse ? [adresse.replace(/\/$/, '')] : ['Adresse nicht erkannt'];
+    if (adresse && klasse) teile.push(`Code ${klasse.code}`);
+    $('qr-adresse').replaceChildren(...teile.map((t) => {
+      const teil = document.createElement('span');
+      teil.className = 'teil';
+      teil.textContent = t;
+      return teil;
+    }));
+    $('qr-adresse').style.setProperty('--zeichen', teile[0].length);
   }
   function qrZeigen(offen) {
     if (offen) qrZeichnen();

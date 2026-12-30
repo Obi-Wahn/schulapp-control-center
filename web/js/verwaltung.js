@@ -1802,7 +1802,9 @@
     const ziel = klassenAdresse(k);
     $('klasse-qr-titel').textContent = k.name;
     $('klasse-qr-bild').innerHTML = NWQR.svg(ziel, 360);
-    $('klasse-qr-adresse').textContent = (stand.zentrale.adresse || location.origin + '/').replace(/\/$/, '');
+    const adresse = (stand.zentrale.adresse || location.origin + '/').replace(/\/$/, '');
+    $('klasse-qr-adresse').textContent = adresse;
+    $('klasse-qr-adresse').style.setProperty('--zeichen', adresse.length);
     $('klasse-qr-code').textContent = k.code;
     $('klasse-qr-dialog').showModal();
   }
