@@ -18,7 +18,7 @@ import os
 import re
 import threading
 
-from . import aktualisieren, dateien, einstellungen, katalog
+from . import aktualisieren, dateien, einstellungen, freigabe, katalog
 
 STANDARD = {
     "zentrale": {
@@ -227,7 +227,14 @@ class Konfig:
     def alle_apps(self):
         """Eingebaute und selbst ergänzte Apps, in der Reihenfolge der Seite."""
         apps = [dict(a, eigene=False) for a in katalog.APPS]
-        apps += [eigene_app_beschreibung(a) for a in self.daten["eigene_apps"]]
+        for eintrag in self.daten["eigene_apps"]:
+            app = eigene_app_beschreibung(eintrag)
+            if app["art"] == "server" and "zentrale_anmeldung" not in app:
+                # Nennt die App ihre Anmeldung selbst, gilt, was ein Admin erlaubt hat
+                erlaubt = freigabe.anmeldung(self.daten["apps"].get(app["id"]) or {}, eintrag)
+                if erlaubt:
+                    app["zentrale_anmeldung"] = erlaubt
+            apps.append(app)
         reihenfolge = self.zentrale.get("reihenfolge") or []
         rang = {app_id: i for i, app_id in enumerate(reihenfolge)}
         apps.sort(key=lambda a: rang.get(a["id"], len(rang)))

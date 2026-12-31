@@ -163,6 +163,23 @@
   </div>
 </dialog>
 
+<!-- Anmeldung über die Zentrale: Was bekommt eine selbst ergänzte App? Erlauben oder zurücknehmen -->
+<dialog id="anmeldung-dialog">
+  <div class="inhalt">
+    <h2 id="anmeldung-titel">Anmeldung über die Zentrale</h2>
+    <p id="anmeldung-text"></p>
+    <ul id="anmeldung-liste"></ul>
+    <p class="hilfe">Nur für Apps erlauben, denen du vertraust. Löschst du später eine Klasse oder ein Konto, bleibt in der App liegen, was sie dazu gespeichert hat.</p>
+    <p class="hilfe" id="anmeldung-neustart">Die App startet beim Ändern kurz neu. Am besten nicht mitten im Unterricht.</p>
+    <div id="anmeldung-meldung" class="meldung versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" id="anmeldung-zurueck" class="versteckt">Zurücknehmen</button>
+      <button type="button" data-schliessen>Schließen</button>
+      <button type="button" class="haupt" id="anmeldung-erlauben">Erlauben</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- Lehrkraft-PIN einer App: verdeckt zeigen, einrichten oder zurücksetzen -->
 <dialog id="pin-dialog">
   <form id="pin-formular">

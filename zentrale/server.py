@@ -17,7 +17,7 @@ import time
 import urllib.parse
 from http import cookies
 
-from . import (aktualisieren, einstellungen, katalog, klassensicherung, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
+from . import (aktualisieren, einstellungen, freigabe, katalog, klassensicherung, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, zip_apps)
 from .einmalschluessel import Einmalschluessel
 from .kinder import Kinder
@@ -158,7 +158,9 @@ class Zentrale:
         if not anmeldung:
             return {}
         self.schluessel.vergessen(app["id"])
-        return {anmeldung["umgebung"]: self.schluessel.geheimnis(app["id"])}
+        geheimnis = self.schluessel.geheimnis(app["id"])
+        # Unter dem gemeinsamen Namen bekommen es alle, so können auch ältere Apps auf ihn umsteigen
+        return {anmeldung["umgebung"]: geheimnis, freigabe.UMGEBUNG: geheimnis}
 
     def mit_schluessel(self, app):
         """Port der App, wenn sie läuft und Einmal-Schlüssel annimmt, sonst None."""
@@ -168,13 +170,69 @@ class Zentrale:
         if not ordner or self.zustand(app, ordner)["zustand"] != "läuft":
             return None
         port = einstellungen.port(app, ordner, self.konfig)
-        return port if self.schluessel.faehig(app, port) else None
+        if not self.schluessel.faehig(app, port):
+            return None
+        if "erlaubt" in app["zentrale_anmeldung"]:
+            # Selbst ergänzte App: Adressen aus ihren eigenen Angaben, höchstens im erlaubten Umfang
+            wunsch = freigabe.angaben(self.schluessel.info(app, port))
+            if not wunsch:
+                return None
+            freigabe.einsetzen(app["zentrale_anmeldung"], wunsch)
+        return port
+
+    def anmeldung_stand(self, app, zustand):
+        """Für die Karte (Admin): Nennt die App eine Anmeldung über die Zentrale, ist sie erlaubt? Sonst None."""
+        if not app["eigene"] or app["art"] != "server":
+            return None
+        eingetragen = app.get("zentrale_anmeldung")
+        if eingetragen and "erlaubt" not in eingetragen:
+            return None  # steht fest im Katalog
+        erlaubt = freigabe.erlaubt(self.konfig.app_werte(app["id"]), app["eintrag"])
+        info, wunsch = {}, None
+        if zustand == "läuft":
+            port = einstellungen.port(app, self.ordner(app), self.konfig)
+            info = self.schluessel.info(app, port, warten=False)
+            wunsch = freigabe.angaben(info)
+        if not erlaubt and not wunsch:
+            return None
+        return {"erlaubt": erlaubt, "wunsch": freigabe.umfang(wunsch) if wunsch else None,
+                "will_mehr": bool(erlaubt and wunsch and freigabe.will_mehr(erlaubt, wunsch)),
+                "neustart": bool(erlaubt and wunsch and info.get("zentraleAktiv") is not True)}
+
+    def anmeldung_setzen(self, app_id, daten):
+        """Ein Admin erlaubt einer App die Anmeldung über die Zentrale oder nimmt es zurück.
+
+        Danach startet die laufende App neu: Das Geheimnis bekommt (oder verliert) sie nur beim Start."""
+        app = self.app(app_id)
+        if not app["eigene"] or app["art"] != "server" or "erlaubt" not in app.get("zentrale_anmeldung", {"erlaubt": 1}):
+            raise ValueError("Bei dieser App gibt es dafür nichts einzustellen.")
+        laeuft = self.zustand(app, self.ordner(app))["zustand"] == "läuft"
+        if daten.get("erlauben") is True:
+            wunsch = None
+            if laeuft:
+                port = einstellungen.port(app, self.ordner(app), self.konfig)
+                self.schluessel.vergessen(app_id)
+                wunsch = freigabe.angaben(self.schluessel.info(app, port))
+            if not wunsch:
+                raise ValueError("Die App antwortet gerade nicht oder nennt keine Anmeldung. Bitte starten und noch einmal versuchen.")
+            umfang = freigabe.umfang(wunsch)
+            if daten.get("umfang") != umfang:
+                # Erlaubt ist nur, was der Admin im Dialog gesehen hat
+                raise ValueError("Die App verlangt inzwischen etwas anderes. Bitte den Dialog neu öffnen.")
+            self.konfig.app_setzen(app_id, **{freigabe.WERT: dict(umfang, fuer=freigabe.kennung(app["eintrag"]))})
+        elif daten.get("erlauben") is False:
+            self.konfig.app_setzen(app_id, **{freigabe.WERT: None})
+        else:
+            raise ValueError("Bitte erlauben oder zurücknehmen wählen.")
+        self.schluessel.vergessen(app_id)
+        if self.prozesse.laeuft(app_id):
+            self.neustarten(app_id)
 
     def lehrkraft_ziel(self, app_id, konto, host):
         """Adresse der Lehrkraft-Ansicht mit Einmal-Schlüssel (oder die normale Adresse)."""
         app = self.app(app_id)
         port = self.mit_schluessel(app)
-        if not port:
+        if not port or not app["zentrale_anmeldung"].get("lehrkraft"):
             return self.admin_adresse(app, host) or self.adresse(app, host, "lehrkraft")
         if self.konfig.app_werte(app_id).get("offene_uebergaben"):
             threading.Thread(target=klassensicherung.uebergaben_nachholen, args=(self, app), daemon=True).start()
@@ -197,11 +255,9 @@ class Zentrale:
             return None
         if klasse.get("kinder") and not (sitzung and sitzung[0]["id"] == klasse["id"]):
             return None  # erst anmelden
-        if not (app.get("zentrale_anmeldung") or {}).get("schueler"):
-            return self.adresse(app, host)  # die App kennt keine Kinder (Coding-Wettbewerb: Teams)
         port = self.mit_schluessel(app)
-        if not port:
-            return self.adresse(app, host)
+        if not port or not app["zentrale_anmeldung"].get("schueler"):
+            return self.adresse(app, host)  # auch, wenn die App keine Kinder kennt (Coding-Wettbewerb: Teams)
         ziel = [{"id": klasse["id"], "name": klasse["name"]}]
         if klasse.get("kinder"):
             # Manche Apps (Zeitstrahl-Werkstatt) stellen Gruppen aus der Namensliste zusammen
@@ -215,10 +271,8 @@ class Zentrale:
         """„Alle abmelden“ an die Apps weitergeben, die Einmal-Schlüssel annehmen."""
         klasse = self.klassen.klasse(klassen_id)
         for app in self.konfig.alle_apps():
-            if not (app.get("zentrale_anmeldung") or {}).get("schueler"):
-                continue
             port = self.mit_schluessel(app)
-            if port:
+            if port and (app.get("zentrale_anmeldung") or {}).get("schueler"):
                 self.schluessel.abmelden(app, port, [{"id": klasse["id"], "name": klasse["name"]}])
 
     def zustand(self, app, ordner):
@@ -308,6 +362,10 @@ class Zentrale:
                 "kann_aktualisieren": bool(app.get("repo") and app.get("update")),
                 "zip": bool(app.get("zip")),
             }
+            if installiert and admin:
+                anmeldung = self.anmeldung_stand(app, eintrag["zustand"]["zustand"])
+                if anmeldung:
+                    eintrag["anmeldung"] = anmeldung
             if installiert and app.get("eigene") and app.get("release"):
                 if admin:
                     eintrag["pin"] = True  # Knopf „Lehrer-PIN“
@@ -318,7 +376,7 @@ class Zentrale:
                 eintrag["url_lehrkraft"] = self.adresse(app, host, "lehrkraft")
                 eintrag["url_admin"] = self.admin_adresse(app, host)
                 eintrag["admin_hinweis"] = (app.get("admin") or {}).get("hinweis", "")
-                if self.mit_schluessel(app):
+                if self.mit_schluessel(app) and app["zentrale_anmeldung"].get("lehrkraft"):
                     eintrag["url_admin"] = eintrag["url_lehrkraft"] = f"/lehrkraft/{app['id']}"
                     eintrag["admin_hinweis"] = "Öffnet die Lehrkraft-Ansicht mit deinen Klassen, ohne Passwort."
             apps.append(eintrag)
@@ -1765,6 +1823,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                     z.einstellungen_speichern(app_id, daten)
                 elif aktion == "entfernen":
                     z.eigene_app_entfernen(app_id)
+                elif aktion == "anmeldung":
+                    z.anmeldung_setzen(app_id, daten)
                 elif aktion == "pin":
                     return self.senden(200, z.pin_setzen(app_id, daten))
                 elif aktion == "zip":
