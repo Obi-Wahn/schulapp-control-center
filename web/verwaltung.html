@@ -460,24 +460,28 @@
   <div class="inhalt">
     <h2 id="kinder-titel">Kinder der Klasse</h2>
     <p class="hilfe">Mit einer Liste meldet sich jedes Kind auf der Startseite an: Klassencode, Namen antippen, vierstelligen Code eintippen, oder die Anmeldekarte scannen. Bitte nur Vornamen oder Spitznamen, bei gleichen Vornamen mit Anfangsbuchstaben („Mia S.“).</p>
-    <div id="kinder-liste" class="kinder-liste" aria-label="Kinder der Klasse"></div>
-    <p id="kinder-leer" class="leise">Noch keine Kinder. Ohne Liste sehen alle mit dem Klassencode die Apps der Klasse, ohne eigene Anmeldung.</p>
-    <form id="kinder-formular" autocomplete="off">
-      <div class="kinder-import-zeile">
+    <div class="kinder-bereiche">
+      <div class="kinder-links">
+        <div id="kinder-liste" class="kinder-liste" aria-label="Kinder der Klasse"></div>
+        <p id="kinder-leer" class="leise">Noch keine Kinder. Ohne Liste sehen alle mit dem Klassencode die Apps der Klasse, ohne eigene Anmeldung.</p>
+      </div>
+      <form id="kinder-formular" autocomplete="off">
         <label for="kinder-namen">Kinder hinzufügen (ein Name pro Zeile)</label>
-        <button type="button" class="klein" id="kinder-datei-knopf">📄 Aus Datei (CSV, TXT) …</button>
-        <input type="file" id="kinder-datei" accept=".csv,.txt,text/csv,text/plain" hidden>
-      </div>
-      <textarea id="kinder-namen" placeholder="Mia&#10;Ben&#10;Lena K."></textarea>
-      <p id="kinder-import-hinweis" class="hilfe versteckt"></p>
-      <div id="kinder-meldung" class="meldung fehler versteckt" role="alert"></div>
-      <div class="dialog-knoepfe">
-        <button type="button" id="kinder-abmelden">Alle abmelden</button>
-        <button type="button" id="kinder-alle-codes">Neue Karten für alle …</button>
-        <button type="button" data-schliessen>Schließen</button>
-        <button type="submit" class="haupt">Hinzufügen</button>
-      </div>
-    </form>
+        <textarea id="kinder-namen" placeholder="Mia&#10;Ben&#10;Lena K."></textarea>
+        <p id="kinder-import-hinweis" class="hilfe versteckt"></p>
+        <div class="kinder-import-zeile">
+          <button type="button" class="klein" id="kinder-datei-knopf" title="Namen aus einer CSV- oder TXT-Datei übernehmen">📄 Aus Datei …</button>
+          <input type="file" id="kinder-datei" accept=".csv,.txt,text/csv,text/plain" hidden>
+          <button type="submit" class="haupt">Hinzufügen</button>
+        </div>
+      </form>
+    </div>
+    <div id="kinder-meldung" class="meldung fehler versteckt" role="alert"></div>
+    <div class="dialog-knoepfe">
+      <button type="button" id="kinder-abmelden">Alle abmelden</button>
+      <button type="button" id="kinder-alle-codes">Neue Karten für alle …</button>
+      <button type="button" class="kinder-schliessen" data-schliessen>Schließen</button>
+    </div>
   </div>
 </dialog>
 

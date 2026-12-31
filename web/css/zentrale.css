@@ -504,9 +504,25 @@ body.lehrkraft .nur-admin { display: none !important; }
 .kinder-liste:empty { display: none; }
 .kind-zeile { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border: 1px solid var(--linie); border-radius: 10px; }
 .kind-zeile strong { min-width: 8em; }
-.kind-zeile .knoepfe { margin-left: auto; display: flex; gap: 6px; }
+.kind-zeile .knoepfe { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .kind-zeile .punkt-an { color: var(--gut, #2e7d4f); }
 #kinder-namen { width: 100%; min-height: 9em; font: inherit; }
+#kinder-formular label { margin-top: 0; }
+.kinder-import-zeile { margin-top: 10px; justify-content: space-between; }
+.kinder-import-zeile button.klein { margin-left: 0; }
+.kinder-schliessen { margin-left: auto; }
+/* Genug Platz: Liste links, Hinzufügen rechts. Das Fenster scrollt nicht, nur eine lange Liste. */
+@media (min-width: 900px) and (min-height: 500px) {
+  #kinder-dialog { width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: hidden; }
+  #kinder-dialog[open] { display: flex; }
+  #kinder-dialog .inhalt { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .kinder-bereiche { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(250px, 27vw, 330px); grid-template-rows: minmax(0, 1fr); gap: 24px; margin-top: 12px; }
+  .kinder-links { min-height: 0; display: flex; flex-direction: column; }
+  #kinder-dialog .kinder-liste { max-height: none; min-height: 0; margin: 0; padding-right: 6px; }
+  #kinder-dialog .kind-zeile strong { min-width: 5em; }
+  #kinder-formular { min-height: 0; overflow: auto; padding: 4px; margin: -4px; display: flex; flex-direction: column; }
+  #kinder-namen { flex: 1 1 auto; min-height: 7em; }
+}
 .karten-vorschau { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; max-height: 55vh; overflow: auto; margin: 10px 0; }
 .anmeldekarte { display: flex; gap: 12px; align-items: center; border: 1.5px dashed #888; border-radius: 10px; padding: 10px 12px;
   background: #fff; color: #111; break-inside: avoid; page-break-inside: avoid; }
