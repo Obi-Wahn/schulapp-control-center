@@ -242,6 +242,9 @@ def _klassen_an_konten_anpassen(neu):
     """Klassen und Profile, deren Lehrkraft es nicht (mehr) gibt, gehen an den ersten Admin."""
     konten = [k for k in neu.get("konten", []) if isinstance(k, dict)]
     ids = {k.get("id") for k in konten}
+    demo = neu.get("demo") if isinstance(neu.get("demo"), dict) else {}
+    if isinstance(demo.get("konto"), dict):
+        ids.add(demo["konto"].get("id"))  # Profile der Demo-Lehrkraft (Test-Modus) bleiben bei ihr
     admin = next((k.get("id") for k in konten if k.get("rolle") == "admin" and not k.get("gesperrt")), None)
     klassen = neu.get("klassen") if isinstance(neu.get("klassen"), list) else []
     for klasse in klassen:

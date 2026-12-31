@@ -160,6 +160,17 @@ Unter **⋯ Mehr → Kinder und Anmeldekarten …** trägt eine Lehrkraft der Kl
 
 Die Klassen stehen in `zentrale-einstellungen.json` und sind in der Sicherung enthalten.
 
+### Test-Modus mit Demo-Klasse
+
+Zum Ausprobieren ohne echte Klassen: **☰ Mehr → 🧪 Test-Modus einschalten** (nur Admins). Bei den Klassen steht dann eine **Demo-Klasse** mit acht erfundenen Kindern und der erfundenen Lehrkraft „Kim Sommer“. Andere Lehrkräfte sehen sie nicht.
+
+- **Als Kind ansehen:** Ein Klick auf einen Namen öffnet die Startseite in einem neuen Tab, angemeldet als dieses Kind und ohne Code. In der Verwaltung bleibst du Admin. Je Browser geht ein Kind gleichzeitig, für ein zweites hilft ein privates Fenster oder ein anderes Gerät mit QR-Code und Anmeldekarte (**⋯ Mehr → Kinder und Anmeldekarten …**).
+- **Als Lehrkraft ansehen:** Verwaltung und Apps erscheinen so, wie eine Lehrkraft sie sieht. Oben steht **Zurück zum Admin**. Kim Sommer hat kein Passwort, niemand kann sich so anmelden. Eine App, die du dabei startest, startet wirklich.
+- **Zurücksetzen** löscht die Arbeiten der Demo-Klasse in NetzWerkstatt und Zeitstrahl-Werkstatt und legt die Kinder neu an, **Test-Modus ausschalten** entfernt die Klasse ganz.
+- **Das bleibt liegen:** Was Kim Sommer für sich selbst anlegt (eigene Zeitstrahlen, Wettbewerbe, Inhalte der DigiLernbühne), löschst du in der jeweiligen App.
+- Im Klassenquiz läuft immer nur ein Spiel. Ein Demo-Quiz also nicht starten, während eine echte Klasse spielt.
+- Gibt es sonst keine Klassen, bleibt die Startseite für alle anderen ohne Klassencode.
+
 ### Apps mit Klassen (NetzWerkstatt, Zeitstrahl-Werkstatt) und der Coding-Wettbewerb
 
 Die **NetzWerkstatt ab v0.12** und die **Zeitstrahl-Werkstatt** (aktueller Stand) kennen die Klassen der Zentrale. Der **Coding-Wettbewerb** kennt die Konten der Lehrkräfte (siehe unten). Wer sie aus der Zentrale öffnet, kommt dort schon angemeldet an. Andere Apps folgen nach und nach; bis dahin öffnen sie sich wie bisher.

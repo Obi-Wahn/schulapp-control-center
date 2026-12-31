@@ -214,6 +214,8 @@ def erstellen(z, konto, klassen_ids, ziel):
     if not klassen_ids:
         raise KlassenFehler("Bitte mindestens eine Klasse auswählen.")
     klassen = [z.klassen.zum_pflegen(konto, k) for k in dict.fromkeys(klassen_ids)]
+    if any(z.klassen.ist_demo(k) for k in klassen):
+        raise KlassenFehler("Die Demo-Klasse lässt sich nicht sichern.")
     inhalt = {"typ": TYP, "format": FORMAT, "erstellt": datetime.datetime.now().isoformat(timespec="seconds"),
               "klassen": []}
     with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as zip_:
@@ -243,14 +245,18 @@ def dateiname(klassen, jetzt=None):
 
 def loeschen(z, konto, klassen_id):
     """Löscht die Klasse in allen Apps und in der Zentrale."""
-    klasse = z.klassen.zum_verwalten(konto, klassen_id)
+    app_daten_loeschen(z, z.klassen.zum_verwalten(konto, klassen_id))
+    z.klassen.entfernen(konto, klassen_id)
+
+
+def app_daten_loeschen(z, klasse):
+    """Löscht, was die Apps zu dieser Klasse gespeichert haben."""
     for app, ordner in apps_mit_klassen(z):
         port = _laeuft(z, app)
         if port:
             _aufruf(z, app, port, "/api/zentrale/klasse", "klasse-loeschen", _klasse_kurz(klasse))
         else:
             _entfernen(_pfad(app, ordner, klasse["id"]))
-    z.klassen.entfernen(konto, klassen_id)
 
 
 # ---------- Wiederherstellen ----------

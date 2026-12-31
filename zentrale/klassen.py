@@ -53,8 +53,21 @@ class Klassen:
     def liste(self):
         return self.konfig.daten.setdefault("klassen", [])
 
+    @property
+    def demo(self):
+        """Die Demo-Klasse des Test-Modus (siehe demo.py), oder None. Sie steht nicht in „liste“."""
+        return (self.konfig.daten.get("demo") or {}).get("klasse")
+
+    @property
+    def alle(self):
+        """Alle Klassen samt Demo-Klasse, fürs Anmelden und Nachschlagen."""
+        return self.liste + ([self.demo] if self.demo else [])
+
+    def ist_demo(self, klasse):
+        return bool(self.demo) and klasse["id"] == self.demo["id"]
+
     def klasse(self, klassen_id):
-        for klasse in self.liste:
+        for klasse in self.alle:
             if klasse["id"] == klassen_id:
                 return klasse
         raise LookupError("Diese Klasse gibt es nicht (mehr).")
@@ -77,18 +90,20 @@ class Klassen:
 
     def zum_verwalten(self, konto, klassen_id):
         klasse = self.klasse(klassen_id)
+        if self.ist_demo(klasse):
+            raise PermissionError("Das geht mit der Demo-Klasse nicht. Sie verschwindet, wenn du den Test-Modus ausschaltest.")
         if not self.darf_verwalten(konto, klasse):
             raise PermissionError("Das darf nur die Hauptlehrkraft der Klasse oder ein Admin.")
         return klasse
 
     def fuer(self, konto):
         """Die Klassen, die ein Konto sieht: ein Admin alle, sonst die eigenen."""
-        return [k for k in self.liste if self.darf_pflegen(konto, k)]
+        return [k for k in self.alle if self.darf_pflegen(konto, k)]
 
     # ---------- Code ----------
 
-    def _neuer_code(self):
-        vergeben = {k.get("code") for k in self.liste}
+    def neuer_code(self):
+        vergeben = {k.get("code") for k in self.alle}
         while True:
             code = "".join(secrets.choice(CODE_ZEICHEN) for _ in range(CODE_LAENGE))
             if code not in vergeben:
@@ -103,7 +118,7 @@ class Klassen:
             self.falsch[adresse] = versuche
             if len(versuche) >= FALSCH_VERSUCHE:
                 raise PermissionError("Zu viele falsche Klassencodes. Bitte eine Minute warten.")
-        for klasse in self.liste:
+        for klasse in self.alle:
             if code and klasse.get("code") == code:
                 return klasse
         with self.sperre:
@@ -125,7 +140,7 @@ class Klassen:
                 raise ValueError(f"Eine Klasse „{name}“ hast du schon.")
             if apps is None:  # Start: alles, was die Zentrale anbietet
                 apps = [a["id"] for a in self.konfig.alle_apps() if self.konfig.app_werte(a["id"]).get("sichtbar", True)]
-            klasse = {"id": secrets.token_hex(5), "name": name, "code": self._neuer_code(),
+            klasse = {"id": secrets.token_hex(5), "name": name, "code": self.neuer_code(),
                       "haupt": konto["id"], "zugriff": [], "apps": self._apps_pruefen(apps),
                       "erstellt": int(time.time())}
             self.liste.append(klasse)
@@ -153,8 +168,8 @@ class Klassen:
                 hinweise.append("Die Hauptlehrkraft gibt es hier nicht mehr: Die Klasse gehört jetzt dir.")
             klasse["zugriff"] = [k for k in klasse.get("zugriff") or []
                                  if self._gibt_es(k) and k != klasse["haupt"]]
-            if not klasse.get("code") or any(k.get("code") == klasse["code"] for k in self.liste):
-                klasse["code"] = self._neuer_code()
+            if not klasse.get("code") or any(k.get("code") == klasse["code"] for k in self.alle):
+                klasse["code"] = self.neuer_code()
                 hinweise.append(f"Der Klassencode war vergeben. Neuer Code: {klasse['code']}")
             klasse["apps"] = self._apps_pruefen(klasse.get("apps") or [])
             klasse["kinder"] = [k for k in klasse.get("kinder") or [] if isinstance(k, dict) and k.get("id")]
@@ -183,7 +198,7 @@ class Klassen:
     def code_neu(self, konto, klassen_id):
         with self.konfig.sperre:
             klasse = self.zum_pflegen(konto, klassen_id)
-            klasse["code"] = self._neuer_code()
+            klasse["code"] = self.neuer_code()
             self.konfig.speichern()
             return klasse["code"]
 
@@ -226,10 +241,11 @@ class Klassen:
     def oeffentlich(self, klasse, konto, aktives_profil=None):
         def person(konto_id):
             try:
-                return {"id": konto_id, "name": self.konto.konto(konto_id)["name"]}
+                return {"id": konto_id, "name": self.konto.mit_demo(konto_id)["name"]}
             except LookupError:
                 return {"id": konto_id, "name": "(gelöschtes Konto)"}
         return {"id": klasse["id"], "name": klasse["name"], "code": klasse["code"],
                 "haupt": person(klasse["haupt"]), "zugriff": [person(k) for k in klasse.get("zugriff", [])],
-                "apps": list(klasse.get("apps", [])), "darf_verwalten": self.darf_verwalten(konto, klasse),
+                "apps": list(klasse.get("apps", [])), "darf_verwalten": self.darf_verwalten(konto, klasse) and not self.ist_demo(klasse),
+                "demo": self.ist_demo(klasse),
                 "profil_aktiv": aktives_profil}

@@ -19,9 +19,10 @@ from http import cookies
 
 from . import (aktualisieren, einstellungen, freigabe, katalog, klassensicherung, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
                system, systemupdate, wlan, zip_apps)
+from .demo import Demo
 from .einmalschluessel import Einmalschluessel
 from .kinder import Kinder
-from .klassen import Klassen
+from .klassen import Klassen, code_bereinigen
 from .konto import ADMIN, Konto, oeffentlich
 from .prozesse import VERDECKT, Prozesse
 
@@ -71,6 +72,7 @@ class Zentrale:
         self.konto = Konto(self.konfig)
         self.klassen = Klassen(self.konfig, self.konto)
         self.kinder = Kinder(self.konfig, self.klassen)
+        self.demo = Demo(self)  # Test-Modus mit Demo-Klasse
         self.prozesse = Prozesse(os.path.join(basis, "logs"))
         # Einmal-Schlüssel für Apps, die Lehrkräfte und Kinder angemeldet annehmen
         self.schluessel = Einmalschluessel(os.path.dirname(os.path.abspath(self.konfig.pfad)))
@@ -241,12 +243,22 @@ class Zentrale:
         schluessel = self.schluessel.bilden(app, rolle, konto["id"], konto["name"], self.klassen.fuer(konto))
         return f"http://{host}:{port}{app['zentrale_anmeldung']['lehrkraft']}#zentrale={schluessel}"
 
+    def mit_klassen(self, code, kind_token):
+        """Fragt die Startseite nach Klassen? Ja, sobald es echte Klassen gibt. Die Demo-Klasse allein
+        ändert für alle anderen nichts: Sie gilt nur mit ihrem Code oder als Demo-Kind."""
+        if self.klassen.liste:
+            return True
+        demo = self.klassen.demo
+        if not demo:
+            return False
+        return code_bereinigen(code) == demo["code"] if code else bool(self.kinder.gueltig(kind_token))
+
     def schueler_ziel(self, app_id, host, code="", adresse=None, kind_token=None):
         """Wohin eine Kachel führt: angemeldet in die App, wenn sie das kann. None = zurück zur Startseite."""
         app = self.app(app_id)
         if not self.sichtbar(app):
             return None
-        if not self.klassen.liste:
+        if not self.mit_klassen(code, kind_token):
             return self.adresse(app, host)
         sitzung = self.kinder.gueltig(kind_token)
         klasse = sitzung[0] if sitzung else None
@@ -292,11 +304,12 @@ class Zentrale:
 
         Hat die Klasse eine Liste der Kinder, erst nach der Anmeldung des Kindes."""
         z = self.konfig.zentrale
+        mit_klassen = self.mit_klassen(code, kind_token)
         antwort = {"name": z["name"], "untertitel": z.get("untertitel", ""), "apps": [],
                    "adresse": self.eigene_adresse(), "gestartet": self.gestartet, "thema": z.get("thema", "wald"),
-                   "modus": z.get("modus", "auto"), "klassen": bool(self.klassen.liste), "klasse": None}
+                   "modus": z.get("modus", "auto"), "klassen": mit_klassen, "klasse": None}
         erlaubt = None
-        if self.klassen.liste:
+        if mit_klassen:
             sitzung = self.kinder.gueltig(kind_token)
             if code:
                 klasse = self.klassen.nach_code(code, adresse)  # PermissionError bei zu vielen falschen Codes
@@ -308,6 +321,8 @@ class Zentrale:
                 antwort["code_falsch"] = True
                 return antwort
             antwort["klasse"] = {"name": klasse["name"], "code": klasse["code"]}
+            if self.klassen.ist_demo(klasse):
+                antwort["klasse"]["demo"] = True
             code = klasse["code"]
             if klasse.get("kinder"):
                 antwort["anmeldung"] = True
@@ -316,7 +331,7 @@ class Zentrale:
                     return antwort
                 antwort["kind"] = {"name": sitzung[1]["name"]}
             erlaubt = set(klasse.get("apps", []))
-        antwort["apps"] = self._kacheln(host, erlaubt, code if self.klassen.liste else None)
+        antwort["apps"] = self._kacheln(host, erlaubt, code if mit_klassen else None)
         return antwort
 
     def _kacheln(self, host, erlaubt=None, code=None):
@@ -413,7 +428,8 @@ class Zentrale:
             "naechster_port": self.naechster_port(),
             "profile": self.profile_uebersicht(konto),
             "klassen": self.klassen_uebersicht(konto) if konto else [],
-            "gibt_klassen": bool(self.klassen.liste),
+            "gibt_klassen": bool(self.klassen.liste) or bool(konto and konto.get("demo")),
+            "demo": self.demo.an if admin else False,
             "lehrkraefte": [{"id": k["id"], "name": k["name"]} for k in self.konto.uebersicht() if not k["gesperrt"]],
         }
 
@@ -1325,16 +1341,20 @@ LEHRKRAFT_DARF = {
             r"/api/klassen-sicherung", r"/api/klassen/[0-9a-f]+/loeschen-vorschau"),
     "POST": (r"/api/abmelden", r"/api/ich", r"/api/ich/passwort", r"/api/alle-zeigen",
              r"/api/apps/[a-z0-9-]+/starten", r"/api/profile", r"/api/profile/[a-z0-9-]+/(anwenden|entfernen)",
-             r"/api/klassen", r"/api/klassen/[0-9a-f]+/[a-z-]+", r"/api/klassen/[0-9a-f]+/kinder/[0-9a-f]+/[a-z-]+"),
+             r"/api/demo/zurueck", r"/api/klassen", r"/api/klassen/[0-9a-f]+/[a-z-]+", r"/api/klassen/[0-9a-f]+/kinder/[0-9a-f]+/[a-z-]+"),
 }
 # Solange ein Startpasswort gilt, nur das eigene Passwort ändern oder abmelden
 MUSS_AENDERN_DARF = {("GET", "/api/ich"), ("POST", "/api/ich/passwort"), ("POST", "/api/abmelden")}
+# Die Demo-Lehrkraft (Test-Modus) hat kein echtes Konto und nur ihre Demo-Klasse
+DEMO_DARF_NICHT = {("POST", "/api/ich"), ("POST", "/api/ich/passwort"), ("POST", "/api/klassen")}
 
 
 def darf(konto, methode, pfad):
     """None, wenn das Konto die Anfrage stellen darf, sonst der Grund."""
     if konto.get("muss_aendern") and (methode, pfad) not in MUSS_AENDERN_DARF:
         return "Bitte zuerst ein eigenes Passwort festlegen."
+    if konto.get("demo") and (methode, pfad) in DEMO_DARF_NICHT:
+        return "Das geht im Test-Modus nicht."
     if konto["rolle"] == ADMIN:
         return None
     if any(re.fullmatch(muster, pfad) for muster in LEHRKRAFT_DARF.get(methode, ())):
@@ -1508,7 +1528,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             daten = self.koerper()
         except ValueError:
             return self.fehler(400, "Ungültige Anfrage.")
-        keks = lambda token, dauer: {"Set-Cookie": f"{KIND_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={dauer}"}
+        keks = self.kind_keks
         try:
             if pfad == "/api/schueler/anmelden":
                 token = z.kinder.anmelden(daten.get("klasse"), daten.get("kind"), daten.get("code"), self.client_address[0])
@@ -1524,6 +1544,24 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         except (ValueError, LookupError) as fehler:
             return self.fehler(400, str(fehler))
         return self.fehler(404, "Unbekannte Adresse.")
+
+    @staticmethod
+    def kind_keks(token, dauer=43200):
+        return {"Set-Cookie": f"{KIND_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={dauer}"}
+
+    def demo_post(self, aktion, daten, ich):
+        """Test-Modus. Außer „zurueck“ alles nur für Admins (siehe darf())."""
+        demo = self.zentrale.demo
+        if aktion == "zurueck":
+            return self.senden(200, {"ok": True}, kopf=self.keks_setzen(self.zentrale.konto.zurueck(self.sitzung())))
+        if aktion == "lehrkraft":
+            return self.senden(200, {"ok": True}, kopf=self.keks_setzen(demo.als_lehrkraft(ich, self.sitzung())))
+        if aktion == "kind":
+            token, code = demo.als_kind(daten.get("kind"))
+            return self.senden(200, {"klasse": code}, kopf=self.kind_keks(token))
+        {"einschalten": demo.einschalten, "zuruecksetzen": demo.zuruecksetzen,
+         "ausschalten": demo.ausschalten}[aktion]()
+        return self.senden(200, {"ok": True})
 
     def keks_setzen(self, token):
         return {"Set-Cookie": f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200"}
@@ -1738,6 +1776,9 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             if pfad == "/api/abmelden":
                 z.konto.abmelden(self.sitzung())
                 return self.senden(200, {"ok": True}, kopf={"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
+            m = re.match(r"^/api/demo/(einschalten|zuruecksetzen|ausschalten|kind|lehrkraft|zurueck)$", pfad)
+            if m:
+                return self.demo_post(m.group(1), daten, ich)
             if pfad == "/api/zentrale":
                 z.zentrale_speichern(daten)
                 return self.senden(200, {"ok": True})
@@ -1774,7 +1815,7 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             klassen_id = str(daten.get("klasse") or "") or None
             if pfad in ("/api/alle-zeigen",) or re.match(r"^/api/profile/[a-z0-9-]+/anwenden$", pfad):
                 # Ohne Klasse gilt es für die ganze Startseite: das darf eine Lehrkraft nur, solange es keine Klassen gibt
-                if not klassen_id and not self.ist_admin() and z.klassen.liste:
+                if not klassen_id and not self.ist_admin() and (z.klassen.liste or ich.get("demo")):
                     return self.fehler(403, "Bitte eine Klasse wählen.")
             if pfad == "/api/profile":
                 if daten.get("id"):

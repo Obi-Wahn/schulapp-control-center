@@ -491,6 +491,12 @@ body.lehrkraft .nur-admin { display: none !important; }
 .klasse-kopf .knoepfe { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .klassencode { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; letter-spacing: .12em;
   background: var(--akzent-hell); color: var(--text); padding: .15em .5em; border-radius: 8px; }
+.klasse-karte.demo { border-style: dashed; border-color: var(--warn); }
+.demo-leiste { display: grid; gap: 8px; margin: 10px 0; }
+.demo-zeile { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* Im festen Kopf, damit der Weg zurück immer zu sehen ist */
+.meldung.demo-band { margin: 0; border-radius: 0; justify-content: center; }
+.meldung.demo-band .knoepfe { margin-left: 0; }
 .klassencode.gross { display: inline-block; font-size: clamp(2rem, 6vw, 3.4rem); margin-top: .1em; }
 .klasse-wer { font-size: .9rem; margin: .3em 0 .6em; }
 .klasse-apps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: .6em; }

@@ -91,7 +91,7 @@ def oeffentlich(konto):
     """Was die Oberfläche von einem Konto sehen darf (ohne Hash)."""
     return {"id": konto["id"], "name": konto["name"], "benutzername": konto["benutzername"],
             "rolle": konto["rolle"], "gesperrt": bool(konto.get("gesperrt")),
-            "muss_aendern": bool(konto.get("muss_aendern")),
+            "muss_aendern": bool(konto.get("muss_aendern")), "demo": bool(konto.get("demo")),
             "erstellt": konto.get("erstellt"), "zuletzt": konto.get("zuletzt")}
 
 
@@ -99,6 +99,7 @@ class Konto:
     def __init__(self, konfig):
         self.konfig = konfig
         self.sitzungen = {}  # Token -> (Konto-ID, Ablauf)
+        self.vertretungen = {}  # Token der Demo-Lehrkraft -> Token des Admins (Test-Modus)
         self.fehlversuche = {}
         self.sperre = threading.Lock()
         self._umziehen()
@@ -137,6 +138,13 @@ class Konto:
             if konto["id"] == konto_id:
                 return konto
         raise LookupError("Dieses Konto gibt es nicht.")
+
+    def mit_demo(self, konto_id):
+        """Wie konto(), kennt aber bei eingeschaltetem Test-Modus auch die Demo-Lehrkraft (demo.py)."""
+        demo = self.konfig.daten.get("demo") or {}
+        if demo.get("klasse") and demo["konto"]["id"] == konto_id:
+            return demo["konto"]
+        return self.konto(konto_id)
 
     def _nach_name(self, benutzername):
         for konto in self.liste:
@@ -326,6 +334,24 @@ class Konto:
             self.sitzungen[token] = (konto_id, time.time() + SITZUNG_DAUER)
         return token
 
+    def vertreten(self, demo_id, admin_token):
+        """Sitzung der Demo-Lehrkraft. Sie gilt nur, solange die Sitzung des Admins gilt."""
+        token = self.sitzung_neu(demo_id)
+        with self.sperre:
+            self.vertretungen = {t: a for t, a in self.vertretungen.items() if t in self.sitzungen}
+            self.vertretungen[token] = admin_token
+        return token
+
+    def zurueck(self, token):
+        """Vertretung beenden: gibt das Token des Admins zurück."""
+        admin_token = self.vertretungen.get(token)
+        if not admin_token or not self.gueltig(admin_token):
+            raise PermissionError("Bitte neu anmelden.")
+        with self.sperre:
+            self.vertretungen.pop(token, None)
+            self.sitzungen.pop(token, None)
+        return admin_token
+
     def gueltig(self, token):
         """Das angemeldete Konto zum Token, oder None."""
         if not token:
@@ -337,15 +363,22 @@ class Konto:
                 return None
             konto_id = eintrag[0]
         try:
-            konto = self.konto(konto_id)
+            konto = self.mit_demo(konto_id)
         except LookupError:
             self.abmelden(token)
             return None
+        if konto.get("demo"):
+            admin = self.gueltig(self.vertretungen.get(token))
+            if not admin or admin["rolle"] != ADMIN:
+                self.abmelden(token)
+                return None
         if konto.get("gesperrt"):
             self.abmelden(token)
             return None
         return konto
 
     def abmelden(self, token):
+        """Meldet ab. In der Ansicht als Demo-Lehrkraft auch den Admin dahinter."""
         with self.sperre:
             self.sitzungen.pop(token, None)
+            self.sitzungen.pop(self.vertretungen.pop(token, None), None)
