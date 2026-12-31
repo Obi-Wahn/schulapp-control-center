@@ -22,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, freigabe, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, freigabe, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, pi_wlan, wlan, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1151,6 +1151,162 @@ class PiSystemupdateTest(unittest.TestCase):
         self.assertIn("andere Aktualisierung", z["meldung"])
 
 
+class NmcliAttrappe:
+    """Ersetzt pi_wlan.nmcli: merkt sich Netze wie NetworkManager, ohne echtes WLAN.
+
+    funkt: Netze in Reichweite {ssid: Passwort}."""
+
+    ALT = "00000000-0000-0000-0000-000000000001"
+    IN_REICHWEITE = (
+        " :Kollegium\\: Süd:4B6F6C6C656769756D3A2053C3BC64:41:WPA2\n"
+        "*:schule:736368756C65:71:WPA2 WPA3\n :schule:736368756C65:88:WPA2 WPA3\n"
+        " :Gast:47617374:55:\n"
+        " :Verwaltung:56657277:35:WPA2 802.1X\n :Neubau:4E6575626175:30:WPA3\n ::0000:60:WPA2\n")
+
+    def __init__(self, ordner):
+        self.ordner = ordner
+        self.funkt = {"schule": "altes-passwort", "Kollegium: Süd": "richtig12", "Gast": ""}
+        self.netze = {self.ALT: {"id": "schule", "ssid": "schule", "psk": "altes-passwort"}}
+        self.aktiv = self.ALT
+        self.lan = False
+        self.befehle = []
+
+    def __call__(self, *teile, warten=30):
+        self.befehle.append(teile)
+        zeile = " ".join(teile)
+        if "device status" in zeile:
+            return 0, f"wlan0:wifi:connected\neth0:ethernet:{'connected' if self.lan else 'unavailable'}\nlo:loopback:unmanaged\n", ""
+        if zeile.endswith("radio wifi"):
+            return 0, "enabled\n", ""
+        if "IP4.ADDRESS" in teile:
+            return 0, "192.168.10.20/24\n" if self.aktiv else "", ""
+        if "list" in teile:
+            return 0, self.IN_REICHWEITE, ""
+        if "UUID,TYPE,ACTIVE" in teile:
+            return 0, "".join(f"{u}:802-11-wireless:{'yes' if u == self.aktiv else 'no'}\n" for u in self.netze) + "x:802-3-ethernet:yes\n", ""
+        if "show" in teile:
+            n = self.netze[teile[-1]]
+            return 0, f"connection.id:{n['id']}\n802-11-wireless.ssid:{n['ssid']}\n802-11-wireless.mode:infrastructure\n", ""
+        if "load" in teile:
+            with open(teile[-1], encoding="utf-8") as datei:
+                werte = dict(z.split("=", 1) for z in datei.read().splitlines() if "=" in z)
+            ssid = bytes(int(b) for b in werte["ssid"].split(";") if b).decode()
+            self.netze[werte["uuid"]] = {"id": werte["id"].replace("\\s", " "), "ssid": ssid,
+                                         "psk": werte.get("psk", ""), "auto": werte["autoconnect"]}
+            return 0, "", ""
+        if "up" in teile:
+            netz = self.netze[teile[teile.index("uuid") + 1]]
+            self.aktiv = None
+            if netz["ssid"] not in self.funkt:
+                return 4, "", "Error: Connection activation failed: (53) The Wi-Fi network could not be found"
+            if self.funkt[netz["ssid"]] != netz["psk"]:
+                return 4, "", "Error: Connection activation failed: (7) Secrets were required, but not provided"
+            self.aktiv = teile[teile.index("uuid") + 1]
+            return 0, "", ""
+        if "delete" in teile:
+            self.netze.pop(teile[-1], None)
+            pfad = os.path.join(self.ordner, f"schulapp-{teile[-1]}.nmconnection")
+            if os.path.exists(pfad):
+                os.unlink(pfad)
+            return 0, "", ""
+        raise AssertionError(teile)
+
+
+class PiWlanTest(unittest.TestCase):
+    """Das Hilfsprogramm, mit nachgestelltem NetworkManager."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.nm = NmcliAttrappe(self.tmp)
+        for name, wert in (("nmcli", self.nm), ("PROFILE", self.tmp)):
+            p = mock.patch.object(pi_wlan, name, wert)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_nur_feste_aktionen_und_nur_root(self):
+        with mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(pi_wlan.main(["radio"]), 2)
+            self.assertEqual(pi_wlan.main(["verbinden", "x"]), 2)
+            with mock.patch.object(pi_wlan.os, "geteuid", return_value=1000, create=True):
+                self.assertEqual(pi_wlan.main(["status"]), 2)
+
+    def test_suchen(self):
+        netze = pi_wlan.suchen()["netze"]
+        self.assertEqual([(n["ssid"], n["signal"], n["art"], n["aktiv"]) for n in netze], [
+            ("schule", 88, "passwort", True),  # ein Eintrag für beide Sender
+            ("Gast", 55, "offen", False), ("Kollegium: Süd", 41, "passwort", False),
+            ("Verwaltung", 35, "nicht_moeglich", False), ("Neubau", 30, "wpa3", False)])
+
+    def test_verbinden_merkt_sich_das_netz(self):
+        stand = pi_wlan.verbinden({"ssid_hex": "4B6F6C6C656769756D3A2053C3BC64", "art": "passwort", "passwort": "richtig12"})
+        self.assertEqual([(n["ssid"], n["aktiv"]) for n in stand["gemerkt"]], [("Kollegium: Süd", True), ("schule", False)])
+        self.assertEqual(self.nm.netze[self.nm.aktiv]["auto"], "true")
+        self.assertFalse([b for b in self.nm.befehle if "richtig12" in " ".join(b)])  # nie auf der Kommandozeile
+        if os.name == "posix":
+            self.assertEqual(os.stat(pi_wlan.profil_datei(self.nm.aktiv)).st_mode & 0o777, 0o600)
+        # Später mit einem gemerkten Netz verbinden, dann das andere entfernen
+        neu = self.nm.aktiv
+        with self.assertRaises(pi_wlan.Fehler):
+            pi_wlan.entfernen({"uuid": neu})  # gerade verbunden
+        pi_wlan.verbinden({"uuid": self.nm.ALT})
+        self.assertEqual([n["ssid"] for n in pi_wlan.entfernen({"uuid": neu})["gemerkt"]], ["schule"])
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_fehlschlag_geht_zurueck_ins_alte_netz(self):
+        for daten, grund in (({"ssid": "Kollegium: Süd", "art": "passwort", "passwort": "falsch123"}, "Passwort"),
+                             ({"ssid": "Weit weg", "art": "offen", "versteckt": True}, "Reichweite")):
+            with self.subTest(grund=grund), self.assertRaises(pi_wlan.Fehler) as fehler:
+                pi_wlan.verbinden(daten)
+            self.assertIn(grund, str(fehler.exception))
+            self.assertIn("wieder im Netz „schule“", str(fehler.exception))
+            self.assertEqual((self.nm.aktiv, list(self.nm.netze), os.listdir(self.tmp)), (self.nm.ALT, [self.nm.ALT], []))
+
+    def test_neues_passwort_ersetzt_nur_eigene_eintraege(self):
+        for passwort in ("neues-passwort", "noch-ein-neues"):
+            self.nm.funkt["schule"] = passwort
+            pi_wlan.verbinden({"ssid": "schule", "art": "passwort", "passwort": passwort})
+        self.assertEqual(len(self.nm.netze), 2)  # der von Hand angelegte und der neueste
+        self.assertIn(self.nm.ALT, self.nm.netze)
+
+    def test_falsche_angaben(self):
+        vorher = len(self.nm.netze)
+        for daten in ({"ssid": "", "art": "offen"}, {"ssid": "x" * 33, "art": "offen"}, {"ssid_hex": "zz", "art": "offen"},
+                      {"ssid": "x", "art": "nicht_moeglich"}, {"ssid": "x", "art": "passwort", "passwort": "kurz"},
+                      {"ssid": "x", "art": "passwort", "passwort": "zeile\nzwei=1"}, {"uuid": "--help"}):
+            with self.subTest(daten=daten), self.assertRaises(pi_wlan.Fehler):
+                pi_wlan.verbinden(daten)
+        self.assertEqual((len(self.nm.netze), self.nm.aktiv), (vorher, self.nm.ALT))
+
+    def test_datei_laesst_nichts_einschleusen(self):
+        text = pi_wlan.profil_text("u", "wlan0", b"a\n[ipv4]\nmethod=manual", " p\\w ", "passwort", True, False)
+        self.assertEqual(text.count("[ipv4]\n"), 1)
+        self.assertNotIn("\nmethod=manual", text)
+        self.assertIn("psk=\\sp\\\\w\\s\n", text)
+        self.assertIn("key-mgmt=wpa-psk", text)
+
+
+class WlanTest(unittest.TestCase):
+    """Seite der Zentrale: nur die vier Aufrufe, Passwort über die Standardeingabe."""
+
+    def test_aufruf(self):
+        with self.assertRaises(ValueError):
+            wlan.befehl("loeschen")
+        antwort = mock.Mock(stdout='{"fehler": "Das Passwort stimmt wahrscheinlich nicht."}')
+        with mock.patch.object(wlan.subprocess, "run", return_value=antwort) as lauf:
+            with self.assertRaisesRegex(ValueError, "Passwort"):
+                wlan.aufrufen("verbinden", {"passwort": "geheim-geheim"})
+        self.assertEqual(lauf.call_args[0][0], ["sudo", "-n", "/usr/local/sbin/schulapp-wlan", "verbinden"])
+        self.assertIn("geheim-geheim", lauf.call_args[1]["input"])
+        with mock.patch.object(wlan.subprocess, "run", return_value=mock.Mock(stdout="")), self.assertRaises(ValueError):
+            wlan.aufrufen("status")
+
+    def test_nur_auf_eingerichtetem_linux(self):
+        with mock.patch.object(wlan.sys, "platform", "win32"), mock.patch.object(wlan.subprocess, "run") as lauf:
+            self.assertFalse(wlan.verfuegbar())
+            lauf.assert_not_called()
+
+
 class SystemupdateTest(unittest.TestCase):
     """Seite der Zentrale: nur die zwei Dienste starten und den Stand lesen."""
 
@@ -1883,10 +2039,12 @@ class ServerTest(unittest.TestCase):
                             (f"/api/apps/{app_id}/stoppen", {}), (f"/api/apps/{app_id}/einstellungen", {"sichtbar": False}),
                             ("/api/zentrale", {"name": "Neu"}), ("/api/eigene-apps", {}),
                             ("/api/alle-stoppen", {}), ("/api/beenden", {}), ("/api/system/neustarten", {}),
+                            ("/api/wlan/verbinden", {}), ("/api/wlan/entfernen", {}),
                             ("/api/zentrale-aktualisieren", {}), ("/api/sicherung/wiederherstellen", {})):
             with self.subTest(pfad=pfad):
                 self.assertEqual(self.anfrage(pfad, daten)[0], 403)
-        for pfad in ("/api/konten", "/api/sicherung/teile", "/api/systemupdate", f"/api/apps/{app_id}/protokoll"):
+        for pfad in ("/api/konten", "/api/sicherung/teile", "/api/systemupdate", "/api/wlan", "/api/wlan/suchen",
+                     f"/api/apps/{app_id}/protokoll"):
             with self.subTest(pfad=pfad):
                 self.assertEqual(self.anfrage(pfad)[0], 403)
         self.assertEqual(self.zentrale.konfig.zentrale["name"], "Unsere Schul-Apps")
@@ -2180,6 +2338,42 @@ class ServerTest(unittest.TestCase):
         with mock.patch.object(systemupdate, "zustand", return_value={"laeuft": None, "anzahl": 4}):
             status, inhalt = self.anfrage("/api/systemupdate")
             self.assertEqual((status, json.loads(inhalt)["anzahl"]), (200, 4))
+
+    def test_wlan(self):
+        self.assertEqual(self.anfrage("/api/wlan")[0], 401)
+        self.assertEqual(self.anfrage("/api/einrichten", {"passwort": "geheim12"})[0], 200)
+        self.assertEqual(self.anfrage("/api/wlan")[0], 400)  # nicht eingerichtet
+        self.assertEqual(self.anfrage("/api/wlan/verbinden", {"ssid": "x"})[0], 400)
+
+        self.zentrale._system = {"verfuegbar": True, "geraet": "Pi", "systemupdate": False, "wlan": True}
+        weiter = threading.Event()
+        aufrufe = []
+
+        def aufrufen(aktion, daten=None):
+            aufrufe.append((aktion, daten))
+            if aktion == "verbinden":
+                weiter.wait(10)
+                raise ValueError("Das Passwort stimmt wahrscheinlich nicht.")
+            return {"karte": "wlan0", "an": True, "lan": False, "adressen": ["127.0.0.1"], "gemerkt": []}
+
+        with mock.patch.object(wlan, "aufrufen", side_effect=aufrufen):
+            self.assertTrue(json.loads(self.anfrage("/api/wlan")[1])["ueber_wlan"])
+            self.assertEqual(self.anfrage("/api/wlan/verbinden", {"ssid": "x", "passwort": "geheim-geheim", "quatsch": 1})[0], 200)
+            status, inhalt = self.anfrage("/api/wlan")
+            self.assertTrue(json.loads(inhalt)["lauf"]["laeuft"])
+            self.assertNotIn("geheim-geheim", inhalt if isinstance(inhalt, str) else inhalt.decode())
+            self.assertEqual(self.anfrage("/api/wlan/verbinden", {"ssid": "y"})[0], 400)  # nicht zweimal gleichzeitig
+            self.assertEqual(self.anfrage("/api/wlan/entfernen", {"uuid": "y"})[0], 400)
+            weiter.set()
+            for _ in range(50):
+                lauf = json.loads(self.anfrage("/api/wlan")[1])["lauf"]
+                if not lauf["laeuft"]:
+                    break
+                time.sleep(0.05)
+            self.assertEqual((lauf["ergebnis"], lauf["ssid"]), ("fehler", "x"))
+            self.assertIn("Passwort", lauf["meldung"])
+            self.assertEqual(self.anfrage("/api/wlan/entfernen", {"uuid": "y"})[0], 200)
+        self.assertIn(("verbinden", {"ssid": "x", "passwort": "geheim-geheim"}), aufrufe)
 
     def test_statische_app_und_pfade(self):
         ordner = os.path.join(self.tmp, "html")

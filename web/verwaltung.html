@@ -43,6 +43,7 @@
         <button id="alle-stoppen-knopf" type="button" class="klein" title="Alle laufenden Apps stoppen. Die Zentrale läuft weiter.">■ Alle stoppen</button>
         <button id="beenden-knopf" type="button" class="klein" title="Alle Apps stoppen und die Zentrale beenden"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Zentrale beenden</button>
         <button id="systemupdate-knopf" type="button" class="klein versteckt" title="Betriebssystem des Geräts aktualisieren (apt)"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg> <span id="systemupdate-knopf-text">System-Updates</span></button>
+        <button id="wlan-knopf" type="button" class="klein versteckt" title="Mit einem WLAN verbinden"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.3a4.3 4.3 0 0 1 6 0M12 19.6v.1"/></svg> WLAN</button>
         <button id="neustart-knopf" type="button" class="klein versteckt">↻ Pi neu starten</button>
         <button id="herunterfahren-knopf" type="button" class="klein versteckt"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0"/></svg> Pi herunterfahren</button>
       </div>
@@ -141,6 +142,38 @@
       <button type="button" id="systemupdate-pruefen">Prüfen</button>
       <button type="button" id="systemupdate-installieren" class="versteckt">Jetzt installieren</button>
       <button type="button" id="systemupdate-neustart" class="versteckt">↻ Pi neu starten</button>
+      <button type="button" class="haupt" data-schliessen>Schließen</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- WLAN des Pi -->
+<dialog id="wlan-dialog" class="breit">
+  <div class="inhalt">
+    <h2 id="wlan-titel">WLAN</h2>
+    <div id="wlan-status" class="meldung info" role="status">…</div>
+    <form id="wlan-formular" class="wlan-formular versteckt" autocomplete="off">
+      <h3 id="wlan-formular-titel">Mit einem Netz verbinden</h3>
+      <div id="wlan-name-feld"><label for="wlan-name">Name des Netzes (genau so geschrieben)</label>
+        <input id="wlan-name" type="text" maxlength="32" autocapitalize="off" spellcheck="false"></div>
+      <div id="wlan-passwort-feld"><label for="wlan-passwort">WLAN-Passwort</label>
+        <input id="wlan-passwort" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="schalter"><input id="wlan-zeigen" type="checkbox"> <span>Passwort anzeigen</span></label></div>
+      <p id="wlan-formular-hinweis" class="hilfe"></p>
+      <div class="dialog-knoepfe links">
+        <button type="submit" class="haupt">Verbinden</button>
+        <button type="button" id="wlan-abbrechen">Abbrechen</button>
+      </div>
+    </form>
+    <div id="wlan-listen">
+      <h3>Netze in der Nähe</h3>
+      <div id="wlan-netze" class="wlan-liste"></div>
+      <h3>Gemerkte Netze</h3>
+      <div id="wlan-gemerkt" class="wlan-liste"></div>
+    </div>
+    <div class="dialog-knoepfe">
+      <button type="button" id="wlan-suchen">↻ Neu suchen</button>
+      <button type="button" id="wlan-versteckt">Verstecktes Netz …</button>
       <button type="button" class="haupt" data-schliessen>Schließen</button>
     </div>
   </div>

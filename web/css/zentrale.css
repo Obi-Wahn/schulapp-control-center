@@ -543,3 +543,13 @@ body.lehrkraft .nur-admin { display: none !important; }
 
 /* Klasse löschen: was wo wegfällt */
 .loeschen-liste { margin: .4em 0 1em; padding-left: 1.2em; display: grid; gap: .3em; }
+
+/* WLAN des Pi: Netze in der Nähe und gemerkte */
+.wlan-liste { display: grid; gap: 6px; }
+.wlan-liste p { margin: 0; }
+#wlan-netze { max-height: 38vh; overflow: auto; }
+.wlan-zeile { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: .45em .7em;
+  border: 1px solid var(--linie); border-radius: 10px; background: var(--flaeche); }
+.wlan-zeile .text { flex: 1 1 200px; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+.wlan-zeile .leise { font-size: .88rem; }
+#wlan-dialog form.wlan-formular { padding: 0; }
