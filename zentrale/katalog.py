@@ -82,6 +82,10 @@ ZENTRALE_ANMELDUNG_NACH_REPO = {
     "obi-wahn/digilernbuehne": {"app": "digilernbuehne", "umgebung": "DIGILERNBUEHNE_ZENTRALE_SCHLUESSEL",
                                 "lehrkraft": "/lehrkraft", "schueler": "/schueler",
                                 "konten_nachholen": True},
+    # Lehrkräfte kommen ohne PIN hinein. Spielt ihre Klasse, sind Kinder ohne Code dabei. Das Quiz
+    # speichert nichts zu Konten, Klassen oder Kindern.
+    "obi-wahn/klassenquiz": {"app": "klassenquiz", "umgebung": "KLASSENQUIZ_ZENTRALE_SCHLUESSEL",
+                             "lehrkraft": "/lehrkraft", "schueler": "/schueler"},
 }
 
 

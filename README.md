@@ -195,6 +195,14 @@ In der **DigiLernbühne** (selbst ergänzt „Von GitHub“, sobald ihre Fassung
 - **Konto löschen:** Vorlagen und Verläufe gehen an den Admin. Läuft die DigiLernbühne gerade nicht, holt die Zentrale das beim nächsten Start nach.
 - **Nach dem Update:** die DigiLernbühne aktualisieren und einmal neu starten, damit sie das Geheimnis bekommt.
 
+Im **Klassenquiz** (selbst ergänzt „Von GitHub“, sobald seine Fassung das kann; die Zentrale erkennt es am Repo):
+
+- **Lehrkräfte:** **🔑 Admin-Bereich** öffnet die Seite der Lehrkraft ohne PIN. Wer mehrere Klassen hat, wählt nach dem Start eines Quiz, welche spielt. Die Quizze sehen alle Lehrkräfte.
+- **Kinder:** Die Kachel führt ohne Code in das Quiz ihrer Klasse, mit Kinderliste gleich mit ihrem Namen. Ohne Kinderliste geben sie nur einen Spitznamen ein.
+- **Alle abmelden** im Kinder-Dialog meldet die Klasse auch dort ab. Ein laufendes Quiz spielt sie noch zu Ende.
+- **Notzugang:** Die PIN (in der Zentrale unter **🔑 Lehrer-PIN**) und der Code vom Beamer gelten weiter.
+- **Nach dem Update:** das Klassenquiz aktualisieren und einmal neu starten, damit es das Geheimnis bekommt.
+
 ### Klassen sichern und löschen (Schuljahreswechsel)
 
 - **Klasse sichern:** **⋯ Mehr → 💾 Klasse sichern** an der Klasse. Die ZIP-Datei enthält die Klasse aus der Zentrale (mit Kinderliste, Codes nur als Hash) und ihre Daten aus der NetzWerkstatt und der Zeitstrahl-Werkstatt. Das dürfen alle Lehrkräfte der Klasse.
