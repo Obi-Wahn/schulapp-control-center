@@ -18,7 +18,7 @@ import urllib.parse
 from http import cookies
 
 from . import (aktualisieren, einstellungen, freigabe, katalog, klassensicherung, konfig as konfig_modul, messwerte, netz, pin as pin_modul, sicherung,
-               system, systemupdate, zip_apps)
+               system, systemupdate, wlan, zip_apps)
 from .einmalschluessel import Einmalschluessel
 from .kinder import Kinder
 from .klassen import Klassen
@@ -90,6 +90,7 @@ class Zentrale:
         self.selbst_version = None
         self.pruefung = {"laeuft": False, "start": None, "ende": None}  # „Updates prüfen“
         self.system_befehl = system.ausfuehren  # in Tests ersetzbar
+        self.wlan = wlan.Wlan(danach=lambda: netz.adressen(neu=True))
         self._system = None  # Neustart/Herunterfahren erlaubt? Wird beim ersten Bedarf geprüft.
         self._zustand = None  # (Zeit, Messwerte): mehrere offene Verwaltungen messen nicht doppelt
         self.ports_umziehen()
@@ -391,7 +392,7 @@ class Zentrale:
         system_info = self.system_info()
         if not admin:
             uebernommen = []
-            system_info = {"verfuegbar": False, "systemupdate": False, "geraet": system_info.get("geraet")}
+            system_info = {"verfuegbar": False, "systemupdate": False, "wlan": False, "geraet": system_info.get("geraet")}
         return {
             "ich": oeffentlich(konto) if konto else None,
             "uebernommen": uebernommen,
@@ -1017,7 +1018,7 @@ class Zentrale:
         """Ob die Verwaltung den Rechner neu starten/herunterfahren darf, und wie er heißt."""
         if self._system is None:
             self._system = {"verfuegbar": system.verfuegbar(), "geraet": system.geraet(),
-                            "systemupdate": systemupdate.verfuegbar()}
+                            "systemupdate": systemupdate.verfuegbar(), "wlan": wlan.verfuegbar()}
         return self._system
 
     def geraet_zustand(self):
@@ -1059,6 +1060,18 @@ class Zentrale:
             raise ValueError("Es läuft schon eine Prüfung oder Installation. Bitte warten, bis sie fertig ist.")
         print(f"\n  System-Update über die Verwaltung: {'Installieren' if aktion == 'installieren' else 'Prüfen'}.", flush=True)
         systemupdate.starten(aktion)
+
+    def wlan_bereit(self):
+        if not self.system_info().get("wlan"):
+            raise ValueError("Das WLAN ist auf diesem Rechner nicht eingerichtet (auf dem Raspberry Pi: ./pi-einrichten.sh).")
+        return self.wlan
+
+    def wlan_stand(self, eigene_seite, suchen=False):
+        """Netze und letzter Versuch. „eigene_seite“: Adresse, über die der Browser gerade hier ist."""
+        stand = self.wlan_bereit().stand(suchen)
+        stand["ueber_wlan"] = eigene_seite in stand.get("adressen", [])
+        stand["adresse"] = self.eigene_adresse()
+        return stand
 
     # ---------- Sicherung ----------
 
@@ -1595,6 +1608,8 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
                 return self.senden(200, z.geraet_zustand())
             if pfad == "/api/systemupdate":
                 return self.senden(200, z.systemupdate_zustand())
+            if pfad in ("/api/wlan", "/api/wlan/suchen"):
+                return self.senden(200, z.wlan_stand(self.connection.getsockname()[0], pfad.endswith("suchen")))
             if pfad == "/api/sicherung/teile":
                 return self.senden(200, z.sicherung_teile())
             if pfad == "/api/sicherung/herunterladen":
@@ -1739,6 +1754,12 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
             m = re.match(r"^/api/systemupdate/(pruefen|installieren)$", pfad)
             if m:
                 z.systemupdate_starten(m.group(1))
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/wlan/verbinden":
+                z.wlan_bereit().verbinden(daten)
+                return self.senden(200, {"ok": True})
+            if pfad == "/api/wlan/entfernen":
+                z.wlan_bereit().entfernen(daten.get("uuid"))
                 return self.senden(200, {"ok": True})
             if pfad == "/api/zentrale-aktualisieren":
                 z.zentrale_aktualisieren()

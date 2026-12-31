@@ -307,6 +307,7 @@
       $(id).title = titel;
     }
     $('systemupdate-knopf').classList.toggle('versteckt', !system.systemupdate);
+    $('wlan-knopf').classList.toggle('versteckt', !system.wlan);
     if (system.systemupdate && !suGeladen) { suGeladen = true; systemupdateLaden(); }
     selbstZeichnen();
     updatesZeichnen();
@@ -696,6 +697,195 @@
     systemupdateZeichnen();
     $('systemupdate-dialog').showModal();
     systemupdateLaden();
+  }
+
+  // ---------- WLAN des Pi (über das Hilfsprogramm schulapp-wlan) ----------
+
+  let wlanStand = {};
+  let wlanTakt = null;
+  let wlanSucht = false;
+  let wlanGesehen = null;   // Ergebnis, das nach „Neu suchen“ nicht mehr angezeigt wird
+  let wlanWahl = null;      // Netz, für das gerade das Formular offen ist
+  let wlanWegSeit = 0;      // seit wann die Zentrale beim Verbinden nicht antwortet
+
+  const wlanGeraet = () => (stand && stand.system && stand.system.geraet) || 'Pi';
+
+  function wlanSignal(prozent) {
+    const text = prozent >= 65 ? 'stark' : prozent >= 40 ? 'mittel' : 'schwach';
+    return el('span', { klasse: 'leise', text: `Signal ${text} (${prozent} %)` });
+  }
+
+  function wlanZeile(name, details, ...knoepfe) {
+    return el('div', { klasse: 'wlan-zeile' }, el('div', { klasse: 'text' }, el('strong', { text: name }), details), ...knoepfe);
+  }
+
+  function wlanStatusText() {
+    const z = wlanStand;
+    const geraet = wlanGeraet();
+    const lauf = z.lauf && !(z.lauf.ende && z.lauf.ende === wlanGesehen) ? z.lauf : null;
+    if (lauf && lauf.laeuft) {
+      if (wlanWegSeit && Date.now() - wlanWegSeit > 8000) {
+        return ['warn', `Diese Seite erreicht den ${geraet} gerade nicht. Hat das neue Netz geklappt, hat er jetzt eine andere Adresse: `
+          + `Verbinde dieses Gerät mit „${lauf.ssid}“ und öffne die Verwaltung dort. Sonst ist der ${geraet} nach etwa anderthalb Minuten `
+          + 'wieder im alten Netz, und hier geht es von selbst weiter.'];
+      }
+      return ['info', `Verbinde mit „${lauf.ssid}“ … Das dauert bis zu 45 Sekunden.`];
+    }
+    if (lauf && lauf.ergebnis === 'fehler') return ['fehler', `„${lauf.ssid}“: ${lauf.meldung}`];
+    if (z.fehler) return ['fehler', z.fehler];
+    if (!('karte' in z)) return ['info', 'Suche Netze in der Nähe …'];
+    if (!z.karte) return ['warn', 'Dieses Gerät hat kein WLAN.'];
+    if (!z.an) return ['warn', 'Das WLAN ist ausgeschaltet. Auf dem Raspberry Pi muss meist erst das WLAN-Land gesetzt sein: per SSH „sudo raspi-config“, dann „Localisation Options“ und „WLAN Country“.'];
+    const aktiv = (z.gemerkt || []).find((n) => n.aktiv);
+    if (!aktiv) return ['info', `Mit keinem WLAN verbunden.${z.lan ? ' Das LAN-Kabel ist verbunden.' : ''}`];
+    let text = `Verbunden mit „${aktiv.ssid}“${z.adressen.length ? `, Adresse ${z.adressen[0]}` : ''}.${z.lan ? ' Das LAN-Kabel ist auch verbunden.' : ''}`;
+    if (lauf && lauf.ergebnis === 'ok') {
+      const fest = stand && stand.zentrale && stand.zentrale.feste_adresse;
+      text += fest
+        ? ` Für die Klasse gilt weiter die feste Adresse ${fest}. Prüfe unter „Mehr“, „Einstellungen der Zentrale“, ob sie noch stimmt.`
+        : z.adresse ? ` Startseite für die Klasse: ${z.adresse}` : '';
+      return ['gut', text];
+    }
+    return ['info', text];
+  }
+
+  function wlanZeichnen() {
+    const z = wlanStand;
+    const laeuft = !!(z.lauf && z.lauf.laeuft);
+    $('wlan-titel').textContent = `WLAN für den ${wlanGeraet()}`;
+    const [art, text] = wlanStatusText();
+    if ($('wlan-status').textContent !== text) $('wlan-status').textContent = text;
+    $('wlan-status').className = `meldung ${art}`;
+    const bereit = !!(z.karte && z.an);
+    $('wlan-listen').classList.toggle('versteckt', !bereit || !!wlanWahl);
+    $('wlan-suchen').disabled = laeuft || wlanSucht;
+    $('wlan-suchen').textContent = wlanSucht ? 'Suche …' : '↻ Neu suchen';
+    $('wlan-versteckt').disabled = laeuft || !bereit;
+    if (!bereit) return;
+
+    const gemerkt = z.gemerkt || [];
+    const netze = z.netze || [];
+    $('wlan-netze').replaceChildren(...netze.map((netz) => {
+      const bekannt = gemerkt.find((g) => g.ssid === netz.ssid);
+      const details = el('span', {}, wlanSignal(netz.signal));
+      const zusatz = netz.aktiv ? 'verbunden' : netz.art === 'offen' ? 'offen, ohne Passwort'
+        : netz.art === 'wpa3' ? 'nur WPA3, klappt nicht auf jedem Gerät'
+          : netz.art === 'nicht_moeglich' ? 'geht hier nicht (braucht eine andere Anmeldung)' : bekannt ? 'gemerkt' : '';
+      if (zusatz) details.append(el('span', { klasse: 'leise', text: ` · ${zusatz}` }));
+      if (netz.aktiv || netz.art === 'nicht_moeglich') return wlanZeile(netz.ssid, details);
+      return wlanZeile(netz.ssid, details,
+        bekannt && el('button', { type: 'button', klasse: 'klein', disabled: laeuft, 'aria-label': `Neues Passwort für ${netz.ssid}`,
+          onclick: () => wlanFormular(netz) }, 'Neues Passwort'),
+        el('button', { type: 'button', klasse: 'klein', disabled: laeuft, 'aria-label': `Mit ${netz.ssid} verbinden`,
+          onclick: () => (bekannt ? wlanVerbinden({ uuid: bekannt.uuid, ssid: netz.ssid }) : wlanFormular(netz)) }, 'Verbinden'));
+    }));
+    if (!netze.length) $('wlan-netze').append(el('p', { klasse: 'leise', text: wlanSucht ? 'Suche …' : 'Keine Netze gefunden.' }));
+
+    $('wlan-gemerkt').replaceChildren(...gemerkt.map((netz) => {
+      const details = [netz.name && netz.name !== netz.ssid ? `gespeichert als „${netz.name}“` : '', netz.aktiv ? 'verbunden' : '']
+        .filter(Boolean).join(' · ');
+      return wlanZeile(netz.ssid, details && el('span', { klasse: 'leise', text: details }),
+        !netz.aktiv && el('button', { type: 'button', klasse: 'klein', disabled: laeuft, 'aria-label': `${netz.ssid} entfernen`,
+          onclick: () => wlanEntfernen(netz) }, 'Entfernen'));
+    }));
+    if (!gemerkt.length) $('wlan-gemerkt').append(el('p', { klasse: 'leise', text: 'Noch keine.' }));
+  }
+
+  function wlanFormular(netz) {
+    wlanWahl = netz;
+    $('wlan-formular').classList.toggle('versteckt', !netz);
+    $('wlan-passwort').value = '';
+    $('wlan-name').value = '';
+    $('wlan-zeigen').checked = false;
+    $('wlan-passwort').type = 'password';
+    if (netz) {
+      $('wlan-formular-titel').textContent = netz.versteckt ? 'Mit einem versteckten Netz verbinden' : `Mit „${netz.ssid}“ verbinden`;
+      $('wlan-name-feld').classList.toggle('versteckt', !netz.versteckt);
+      $('wlan-passwort-feld').classList.toggle('versteckt', netz.art === 'offen');
+      $('wlan-formular-hinweis').textContent = (netz.art === 'offen'
+        ? 'Dieses Netz hat kein Passwort. Zeigt es im Browser erst eine Anmeldeseite, kommt der ' + wlanGeraet() + ' damit nicht ins Internet.'
+        : (netz.versteckt ? 'Ohne Passwort das Feld leer lassen. ' : '')
+          + 'Das Passwort geht unverschlüsselt (http) an den ' + wlanGeraet() + '. Gib es am besten per LAN-Kabel oder in einem vertrauten Netz ein.');
+    }
+    wlanZeichnen();
+    if (netz) (netz.versteckt ? $('wlan-name') : netz.art === 'offen' ? $('wlan-formular').querySelector('[type=submit]') : $('wlan-passwort')).focus();
+  }
+
+  function wlanAbsenden(ereignis) {
+    ereignis.preventDefault();
+    const netz = wlanWahl;
+    const passwort = $('wlan-passwort').value;
+    const ssid = netz.versteckt ? $('wlan-name').value : netz.ssid;
+    if (!ssid) { toast('Bitte den Namen des Netzes eintragen.'); return; }
+    const art = netz.versteckt && !passwort ? 'offen' : netz.art;
+    if (art !== 'offen' && passwort.length < 8) { toast('Ein WLAN-Passwort hat mindestens 8 Zeichen.'); return; }
+    wlanVerbinden({ ssid, ssid_hex: netz.ssid_hex, art, passwort, versteckt: !!netz.versteckt });
+  }
+
+  async function wlanVerbinden(daten) {
+    const geraet = wlanGeraet();
+    if (wlanStand.ueber_wlan || !wlanStand.lan) {
+      const frage = `Mit „${daten.ssid}“ verbinden?\n\n`
+        + (wlanStand.ueber_wlan ? `Du bist selbst über das WLAN mit dem ${geraet} verbunden. Diese Seite kann dabei abreißen. ` : '')
+        + `Danach hat der ${geraet} meist eine andere Adresse, und die Klasse erreicht ihn nur im neuen Netz. `
+        + 'Sicherer geht es mit einem LAN-Kabel.\n\n'
+        + `Klappt es nicht, geht der ${geraet} von selbst zurück ins alte Netz.`;
+      if (!confirm(frage)) return;
+    }
+    try { await api('/api/wlan/verbinden', daten); } catch (e) { toast(e.message); return; }
+    wlanStand.lauf = { laeuft: true, ssid: daten.ssid };
+    wlanWegSeit = 0;
+    wlanFormular(null);
+    clearTimeout(wlanTakt);
+    wlanTakt = setTimeout(wlanAbwarten, 1500);
+  }
+
+  // Beim Wechsel kann die Verbindung weg sein: weiter nachfragen, bis die Zentrale antwortet
+  async function wlanAbwarten() {
+    try {
+      const neu = await fetch('/api/wlan', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      if (neu.status === 401) { location.reload(); return; }
+      const daten = await neu.json();
+      wlanWegSeit = 0;
+      if (!neu.ok) wlanStand = { fehler: daten.fehler };
+      else if (daten.lauf && daten.lauf.laeuft) wlanStand.lauf = daten.lauf;
+      else {
+        wlanStand = Object.assign({ netze: wlanStand.netze }, daten);
+        laden();
+        if ($('wlan-dialog').open) wlanLaden(true);
+        return;
+      }
+    } catch (e) { wlanWegSeit = wlanWegSeit || Date.now(); }
+    if (!$('wlan-dialog').open) return;
+    wlanZeichnen();
+    wlanTakt = setTimeout(wlanAbwarten, 2000);
+  }
+
+  async function wlanLaden(suchen) {
+    wlanSucht = suchen;
+    wlanZeichnen();
+    try {
+      const daten = await api(suchen ? '/api/wlan/suchen' : '/api/wlan');
+      wlanStand = Object.assign({ netze: wlanStand.netze }, daten.lauf && daten.lauf.laeuft ? wlanStand : {}, daten);
+    } catch (e) { wlanStand = Object.assign({}, wlanStand, { fehler: e.message }); }
+    wlanSucht = false;
+    if (!$('wlan-dialog').open) return;
+    wlanZeichnen();
+    if (wlanStand.lauf && wlanStand.lauf.laeuft) { clearTimeout(wlanTakt); wlanTakt = setTimeout(wlanAbwarten, 2000); }
+  }
+
+  async function wlanEntfernen(netz) {
+    if (!confirm(`„${netz.ssid}“ entfernen?\n\nDer ${wlanGeraet()} verbindet sich dann nicht mehr von selbst damit. Zum erneuten Verbinden brauchst du das Passwort.`)) return;
+    try { await api('/api/wlan/entfernen', { uuid: netz.uuid }); } catch (e) { toast(e.message); return; }
+    wlanLaden(false);
+  }
+
+  function oeffneWlan() {
+    wlanStand = {};
+    wlanWahl = null;
+    wlanWegSeit = 0;
+    $('wlan-dialog').showModal();
+    wlanLaden(true);
   }
 
   async function systemAusschalten(aktion) {
@@ -1671,6 +1861,13 @@
   $('beenden-knopf').addEventListener('click', zentraleBeenden);
   $('neustart-knopf').addEventListener('click', () => systemAusschalten('neustarten'));
   $('systemupdate-knopf').addEventListener('click', oeffneSystemupdate);
+  $('wlan-knopf').addEventListener('click', oeffneWlan);
+  $('wlan-suchen').addEventListener('click', () => { wlanGesehen = wlanStand.lauf && wlanStand.lauf.ende; wlanLaden(true); });
+  $('wlan-versteckt').addEventListener('click', () => wlanFormular({ versteckt: true, art: 'passwort' }));
+  $('wlan-abbrechen').addEventListener('click', () => wlanFormular(null));
+  $('wlan-zeigen').addEventListener('change', (e) => { $('wlan-passwort').type = e.target.checked ? 'text' : 'password'; });
+  $('wlan-formular').addEventListener('submit', wlanAbsenden);
+  $('wlan-dialog').addEventListener('close', () => { clearTimeout(wlanTakt); wlanFormular(null); });
   $('systemupdate-pruefen').addEventListener('click', () => systemupdateStarten('pruefen'));
   $('systemupdate-installieren').addEventListener('click', () => systemupdateStarten('installieren'));
   $('systemupdate-neustart').addEventListener('click', () => { $('systemupdate-dialog').close(); systemAusschalten('neustarten'); });
