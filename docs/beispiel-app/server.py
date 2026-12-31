@@ -14,6 +14,7 @@ import http.server
 import json
 import os
 import secrets
+import socketserver
 import threading
 import time
 import urllib.parse
@@ -195,8 +196,15 @@ class Anfrage(http.server.BaseHTTPRequestHandler):
         self.wfile.write(daten)
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Ohne die Namensabfrage aus http.server: Sie kann den Start auf dem Mac lange aufhalten
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+
 if __name__ == "__main__":
     print(f"Beispiel-App: http://localhost:{PORT}/  Lehrkraft: http://localhost:{PORT}/lehrkraft")
     if not os.environ.get("LEHRER_PASSWORT"):
         print(f"Passwort: {PASSWORT}")
-    http.server.ThreadingHTTPServer(("", PORT), Anfrage).serve_forever()
+    Server(("", PORT), Anfrage).serve_forever()
