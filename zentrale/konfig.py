@@ -33,6 +33,7 @@ STANDARD = {
     "profile": [],
     "konten": [],  # siehe konto.py
     "klassen": [],  # siehe klassen.py
+    "demo": {},  # Test-Modus, siehe demo.py
 }
 MAX_PROFILE = 30  # je Lehrkraft
 MAX_PROFILE_GESAMT = 600
@@ -69,6 +70,7 @@ class Konfig:
             if isinstance(gelesen.get("konten"), list):
                 daten["konten"] = [k for k in gelesen["konten"] if isinstance(k, dict) and k.get("id")
                                    and k.get("benutzername") and k.get("passwort") and k.get("rolle") in ("admin", "lehrkraft")]
+            daten["demo"] = self._demo_pruefen(gelesen.get("demo"))
             self.daten = daten
             geaendert = self._ports_umziehen(gelesen)
             geaendert = self._alte_pin_optionen(daten) or geaendert
@@ -76,6 +78,20 @@ class Konfig:
             geaendert = self._eingebaute_uebernehmen(daten) or geaendert
             if geaendert:
                 self.speichern()
+
+    @staticmethod
+    def _demo_pruefen(demo):
+        """Test-Modus: Lehrkraft und Klasse nur, wenn sie vollständig sind."""
+        demo = demo if isinstance(demo, dict) else {}
+        konto, klasse = demo.get("konto"), demo.get("klasse")
+        if not (isinstance(konto, dict) and konto.get("id") and konto.get("name") and konto.get("benutzername")):
+            return {}
+        # Nie mehr Rechte als eine Lehrkraft, auch wenn die Datei etwas anderes sagt
+        gut = {"konto": {"id": konto["id"], "name": konto["name"], "benutzername": konto["benutzername"],
+                         "rolle": "lehrkraft", "demo": True}}
+        if isinstance(klasse, dict) and klasse.get("id") and klasse.get("name") and klasse.get("code"):
+            gut["klasse"] = {**klasse, "haupt": konto["id"]}
+        return gut
 
     @staticmethod
     def _alte_pin_optionen(daten):

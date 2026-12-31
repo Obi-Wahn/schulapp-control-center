@@ -3480,6 +3480,149 @@ class ZipAppTest(unittest.TestCase):
         self.assertEqual(post("/api/zip/hochladen", b"kein zip", zip_kopf)[0], 400)
 
 
+class DemoTest(unittest.TestCase):
+    """Test-Modus: Demo-Klasse mit Demo-Kindern und Demo-Lehrkraft, nur für Admins."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.pfad = os.path.join(self.tmp, "z.json")
+        self.z = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[])
+        self.admin = self.z.konto.konto(self.z.konto.einrichten("Herr Wagner", "wagner", "geheim12"))
+        self.mueller = self.z.konto.konto(self.z.konto.anlegen("Frau Müller", "mueller")[0])
+        self.nw_ordner = os.path.join(self.tmp, "nw")
+        os.makedirs(os.path.join(self.nw_ordner, "netzwerkstatt-klassen"))
+        self.z.ordner = lambda app: self.nw_ordner if app["id"] == "netzwerkstatt" else None
+        self.z.prozesse.laeuft = lambda app_id: False
+
+    def arbeit(self, klassen_id):
+        pfad = os.path.join(self.nw_ordner, "netzwerkstatt-klassen", klassen_id + ".json")
+        with open(pfad, "w") as d:
+            d.write("{}")
+        return pfad
+
+    def test_getrennt_von_echten_klassen(self):
+        z = self.z
+        z.demo.einschalten()
+        demo = z.klassen.demo
+        self.assertEqual((demo["name"], len(demo["kinder"])), ("Demo-Klasse", 8))
+        self.assertEqual(z.klassen.liste, [])
+        self.assertEqual(z.klassen.fuer(self.admin), [demo])
+        self.assertEqual(z.klassen.fuer(self.mueller), [])
+        self.assertNotIn("Kim Sommer", [k["name"] for k in z.konto.uebersicht()])
+        self.assertNotIn("Kim Sommer", [k["name"] for k in z.uebersicht("x", self.admin)["lehrkraefte"]])
+        for passwort in ("", "None"):
+            with self.assertRaises(ValueError):
+                z.konto.anmelden(passwort, "10.0.0.1", "kim.sommer")
+        # Nicht sichern, nicht wie eine echte Klasse löschen oder weitergeben
+        with self.assertRaises(ValueError):
+            klassensicherung.erstellen(z, self.admin, [demo["id"]], os.path.join(self.tmp, "s.zip"))
+        with self.assertRaises(PermissionError):
+            klassensicherung.loeschen(z, self.admin, demo["id"])
+        with self.assertRaises(PermissionError):
+            z.klassen.lehrkraefte_setzen(self.admin, demo["id"], [self.mueller["id"]])
+        # Bleibt nach einem Neustart, und nie mit mehr Rechten
+        z.konfig.daten["demo"]["konto"]["rolle"] = "admin"
+        z.konfig.speichern()
+        neu = server.Zentrale(BASIS, konfig_pfad=self.pfad, suchorte=[])
+        self.assertEqual(neu.klassen.demo["id"], demo["id"])
+        self.assertEqual(neu.konfig.daten["demo"]["konto"]["rolle"], "lehrkraft")
+
+    def test_startseite_ohne_echte_klassen(self):
+        z = self.z
+        z.demo.einschalten()
+        code = z.klassen.demo["code"]
+        # Alle anderen merken nichts, auch nicht mit einem alten Code
+        for alt in ("", "ZZZZZ"):
+            seite = z.startseite("x", alt, "10.0.0.1", None)
+            self.assertEqual((seite["klassen"], seite["klasse"], seite.get("code_falsch")), (False, None, None))
+        self.assertEqual(len(z.startseite("x", code.lower(), "10.0.0.1", None)["kinder"]), 8)
+        token, _ = z.demo.als_kind(z.klassen.demo["kinder"][0]["id"])
+        for c in (code, ""):
+            seite = z.startseite("x", c, "10.0.0.1", token)
+            self.assertEqual((seite["kind"]["name"], seite["klasse"]["demo"]), ("Aylin", True))
+        z.demo.ausschalten()
+        self.assertFalse(z.startseite("x", code, "10.0.0.1", token)["klassen"])
+        # Mit echten Klassen gelten beide Codes, und ohne Code ist kein Kind ohne Karte drin
+        z.demo.einschalten()
+        echte = z.klassen.anlegen(self.mueller, "5a")
+        z.kinder.hinzufuegen(self.mueller, echte["id"], ["Mia"])
+        self.assertNotIn("demo", z.startseite("x", echte["code"], "10.0.0.1", None)["klasse"])
+        self.assertTrue(z.startseite("x", z.klassen.demo["code"], "10.0.0.1", None)["klasse"]["demo"])
+        with self.assertRaises(PermissionError):
+            z.kinder.sitzung_ohne_code(echte, echte["kinder"][0]["id"])
+
+    def test_einmalschluessel(self):
+        z = self.z
+        z.demo.einschalten()
+        z.mit_schluessel = lambda app: 8300 if app["id"] == "netzwerkstatt" else None
+        z.klassen.anlegen(self.mueller, "5a")
+        kim = z.konto.mit_demo(z.konfig.daten["demo"]["konto"]["id"])
+        geheim = z.schluessel.geheimnis("netzwerkstatt")
+        inhalt = schluessel_lesen(z.lehrkraft_ziel("netzwerkstatt", kim, "x").split("#zentrale=")[1], geheim)
+        self.assertEqual((inhalt["rolle"], inhalt["name"], [k["name"] for k in inhalt["klassen"]]),
+                         ("lehrkraft", "Kim Sommer", ["Demo-Klasse"]))
+        token, code = z.demo.als_kind(z.klassen.demo["kinder"][1]["id"])
+        inhalt = schluessel_lesen(z.schueler_ziel("netzwerkstatt", "x", code, "10.0.0.1", token).split("#zentrale=")[1], geheim)
+        self.assertEqual((inhalt["rolle"], inhalt["name"]), ("kind", "Ben"))
+
+    def test_zuruecksetzen_und_ausschalten(self):
+        z = self.z
+        echte = self.arbeit(z.klassen.anlegen(self.mueller, "5a")["id"])
+        z.demo.einschalten()
+        alt, kim = z.klassen.demo, z.konfig.daten["demo"]["konto"]["id"]
+        arbeit = self.arbeit(alt["id"])
+        token, _ = z.demo.als_kind(alt["kinder"][0]["id"])
+        z.konfig.profil_speichern({"name": "Probe", "apps": []}, kim)
+        z.konfig.profil_speichern({"name": "Echt", "apps": []}, self.mueller["id"])
+        z.demo.zuruecksetzen()
+        self.assertFalse(os.path.exists(arbeit))
+        self.assertIsNone(z.kinder.gueltig(token))
+        self.assertEqual([p["name"] for p in z.konfig.profile], ["Echt"])
+        self.assertEqual(z.klassen.demo["code"], alt["code"])
+        self.assertNotEqual(z.klassen.demo["id"], alt["id"])
+        arbeit = self.arbeit(z.klassen.demo["id"])
+        z.demo.ausschalten()
+        self.assertFalse(os.path.exists(arbeit))
+        self.assertTrue(os.path.exists(echte))
+        self.assertIsNone(z.klassen.demo)
+        self.assertEqual([k["name"] for k in z.klassen.liste], ["5a"])
+        with self.assertRaises(ValueError):
+            z.demo.zuruecksetzen()
+        z.demo.einschalten()
+        self.assertEqual(z.konfig.daten["demo"]["konto"]["id"], kim)
+
+    def test_als_lehrkraft_und_zurueck(self):
+        z = self.z
+        z.demo.einschalten()
+        admin = z.konto.sitzung_neu(self.admin["id"])
+        token = z.demo.als_lehrkraft(self.admin, admin)
+        kim = z.konto.gueltig(token)
+        self.assertEqual((kim["name"], kim["rolle"]), ("Kim Sommer", "lehrkraft"))
+        stand = z.uebersicht("x", kim)
+        self.assertEqual([k["name"] for k in stand["klassen"]], ["Demo-Klasse"])
+        self.assertTrue(stand["gibt_klassen"] and stand["ich"]["demo"])
+        self.assertIsNone(server.darf(kim, "POST", "/api/demo/zurueck"))
+        for pfad in ("/api/demo/kind", "/api/demo/ausschalten", "/api/konten", "/api/klassen", "/api/ich", "/api/ich/passwort"):
+            self.assertIsNotNone(server.darf(kim, "POST", pfad), pfad)
+        self.assertIsNotNone(server.darf({**self.mueller, "muss_aendern": False}, "POST", "/api/demo/einschalten"))
+        with self.assertRaises(PermissionError):
+            z.demo.als_lehrkraft(self.mueller, "egal")
+        self.assertEqual(z.konto.zurueck(token), admin)
+        self.assertIsNone(z.konto.gueltig(token))
+        self.assertEqual(z.konto.gueltig(admin)["name"], "Herr Wagner")
+        with self.assertRaises(PermissionError):
+            z.konto.zurueck(admin)  # eine normale Sitzung führt nirgends hin zurück
+        # Abmelden als Kim meldet auch den Admin ab, und ohne Admin endet Kim
+        token = z.demo.als_lehrkraft(self.admin, admin)
+        z.konto.abmelden(token)
+        self.assertIsNone(z.konto.gueltig(admin))
+        admin = z.konto.sitzung_neu(self.admin["id"])
+        token = z.demo.als_lehrkraft(self.admin, admin)
+        z.konto.abmelden(admin)
+        self.assertIsNone(z.konto.gueltig(token))
+
+
 class KlassenSicherungTest(unittest.TestCase):
     """Klassen sichern, löschen und wieder einspielen (Schuljahreswechsel)."""
 

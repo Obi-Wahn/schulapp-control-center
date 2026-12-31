@@ -73,6 +73,13 @@ class Kinder:
         kind["karte"] = _karte_hash(karte)
         return {"id": kind["id"], "name": kind["name"], "pin": pin, "karte": karte}
 
+    @classmethod
+    def neues_kind(cls, name):
+        """(Kind für die Einstellungen, Karte mit Code im Klartext)"""
+        kind = {"id": secrets.token_hex(4), "name": name, "erstellt": int(time.time())}
+        karte = cls._neu_wuerfeln(kind)
+        return kind, karte
+
     def hinzufuegen(self, konto, klassen_id, namen):
         """Mehrere Kinder auf einmal. Gibt die Karten (mit Code im Klartext) der neuen Kinder zurück."""
         if isinstance(namen, str):
@@ -98,8 +105,8 @@ class Kinder:
                 raise ValueError(f"Eine Klasse hat höchstens {MAX_KINDER} Kinder.")
             karten = []
             for name in namen:
-                kind = {"id": secrets.token_hex(4), "name": name, "erstellt": int(time.time())}
-                karten.append(self._neu_wuerfeln(kind))
+                kind, karte = self.neues_kind(name)
+                karten.append(karte)
                 kinder.append(kind)
             self.konfig.speichern()
         return karten
@@ -144,6 +151,9 @@ class Kinder:
 
     def alle_abmelden(self, konto, klassen_id):
         self.klassen.zum_pflegen(konto, klassen_id)
+        return self.klasse_abmelden(klassen_id)
+
+    def klasse_abmelden(self, klassen_id):
         return self._abmelden_wo(lambda k_id, kind_id: k_id == klassen_id)
 
     def _abmelden_wo(self, bedingung):
@@ -206,13 +216,19 @@ class Kinder:
         self._bremse(self.falsch_geraet, adresse, GERAET_VERSUCHE, GERAET_SEKUNDEN,
                      "Zu viele falsche Versuche an diesem Gerät. Bitte eine Minute warten.")
         gesucht = _karte_hash(str(karte or "")[:64])
-        for klasse in self.klassen.liste:
+        for klasse in self.klassen.alle:
             for kind in klasse.get("kinder", []):
                 if hmac.compare_digest(kind.get("karte", ""), gesucht):
                     return self._sitzung(klasse, kind), klasse
         with self.sperre:
             self.falsch_geraet.setdefault(adresse, []).append(time.time())
         raise ValueError("Diese Anmeldekarte gilt nicht mehr. Bitte die Lehrkraft nach einer neuen fragen.")
+
+    def sitzung_ohne_code(self, klasse, kind_id):
+        """Für den Test-Modus: ein Admin sieht die Startseite als Kind der Demo-Klasse."""
+        if not self.klassen.ist_demo(klasse):
+            raise PermissionError("Das geht nur mit der Demo-Klasse.")
+        return self._sitzung(klasse, self._kind(klasse, kind_id))
 
     def _sitzung(self, klasse, kind):
         with self.konfig.sperre:

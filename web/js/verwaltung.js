@@ -278,6 +278,12 @@
   function ichZeichnen() {
     const ich = stand.ich;
     document.body.classList.toggle('lehrkraft', !istAdmin());
+    const demo = !!(ich && ich.demo);
+    $('demo-band').classList.toggle('versteckt', !demo);
+    $('demo-text').textContent = demo ? `🧪 Test-Modus: Du siehst die Verwaltung und die Apps als Lehrkraft ${ich.name}.` : '';
+    $('mein-konto-knopf').classList.toggle('versteckt', demo);
+    $('klasse-neu-knopf').classList.toggle('versteckt', demo);
+    $('demo-knopf').textContent = stand.demo ? '🧪 Test-Modus ausschalten' : '🧪 Test-Modus einschalten';
     $('ich').textContent = ich ? `Angemeldet als ${ich.name}${ich.rolle === 'admin' ? ' · Admin' : ' · Lehrkraft'}` : '';
   }
 
@@ -1980,7 +1986,7 @@
     }));
     menue.push(eintrag('🧒 Kinder und Anmeldekarten …', () => oeffneKinder(k)));
     menue.push(eintrag('＋ Auswahl als Profil speichern', () => oeffneProfil(null, k.apps)));
-    menue.push(eintrag('💾 Klasse sichern', async () => {
+    if (!k.demo) menue.push(eintrag('💾 Klasse sichern', async () => {
       toast(`Sichere „${k.name}“ …`);
       try { toast(`Gesichert: ${await klassenHerunterladen([k.id])}`); } catch (e) { toast(e.message); }
     }));
@@ -2007,9 +2013,10 @@
         } }), `${a.symbol} ${a.name}`)));
     if (!angeboten.length) apps.append(el('span', { klasse: 'leise', text: 'Der Admin hat noch keine App freigegeben.' }));
 
-    return el('article', { klasse: 'klasse-karte', 'aria-label': k.name },
+    return el('article', { klasse: 'klasse-karte' + (k.demo ? ' demo' : ''), 'aria-label': k.name },
       el('div', { klasse: 'klasse-kopf' },
         el('h3', { text: k.name }),
+        k.demo ? el('span', { klasse: 'pille warn ohne-punkt', text: '🧪 Test-Modus' }) : null,
         el('span', { klasse: 'klassencode', title: 'Klassencode für die Startseite', text: k.code }),
         el('div', { klasse: 'knoepfe' },
           el('button', { type: 'button', klasse: 'klein', text: '▦ QR-Code', onclick: () => oeffneKlassenQr(k) }),
@@ -2018,18 +2025,68 @@
           el('summary', { klasse: 'knopf klein', 'aria-label': `Weitere Funktionen für ${k.name}`, text: '⋯ Mehr' }),
           el('div', { klasse: 'menue-liste' }, ...menue)))),
       el('div', { klasse: 'klasse-wer leise', text: wer.join(' · ') }),
+      k.demo && istAdmin() ? demoLeiste(k) : null,
       profilKnoepfe, apps);
   }
 
+  // ---------- Test-Modus mit Demo-Klasse ----------
+
+  async function demoAktion(aktion, meldung) {
+    try { await api(`/api/demo/${aktion}`, {}); toast(meldung); } catch (e) { toast(e.message); }
+    letzterText = '';
+    laden();
+  }
+
+  async function demoAlsKind(kind) {
+    // Den Tab gleich beim Klick öffnen, sonst hält ihn der Browser für ein Werbefenster
+    const tab = window.open('', '_blank');
+    if (!tab) { toast('Der Browser hat den neuen Tab blockiert. Bitte Pop-ups für diese Seite erlauben.'); return; }
+    try {
+      const antwort = await api('/api/demo/kind', { kind: kind.id });
+      tab.location.replace(`/?klasse=${encodeURIComponent(antwort.klasse)}`);
+    } catch (e) { tab.close(); toast(e.message); }
+    letzterText = '';
+    laden();
+  }
+
+  async function demoSicht(aktion) {
+    try { await api(`/api/demo/${aktion}`, {}); location.reload(); } catch (e) { toast(e.message); }
+  }
+
+  function demoLeiste(k) {
+    const knopf = (text, onclick, title) => el('button', { type: 'button', klasse: 'klein', text, onclick, title });
+    return el('div', { klasse: 'demo-leiste' },
+      el('div', { klasse: 'demo-zeile', role: 'group', 'aria-label': 'Als Kind ansehen' },
+        el('span', { klasse: 'leise', text: 'Als Kind ansehen:' }),
+        ...(k.kinder || []).map((kind) => knopf(kind.name, () => demoAlsKind(kind), `Startseite in einem neuen Tab als ${kind.name} öffnen`))),
+      el('div', { klasse: 'demo-zeile' },
+        knopf(`Als Lehrkraft ${k.haupt.name} ansehen`, () => demoSicht('lehrkraft'), 'Verwaltung und Apps so sehen wie eine Lehrkraft'),
+        knopf('↻ Zurücksetzen', () => {
+          if (confirm('Demo-Klasse zurücksetzen? Die Arbeiten der Demo-Kinder in den Apps werden gelöscht, die Kinder bekommen neue Codes. Der Klassencode bleibt.')) {
+            demoAktion('zuruecksetzen', 'Die Demo-Klasse ist wieder wie neu.');
+          }
+        })));
+  }
+
+  $('demo-zurueck').addEventListener('click', () => demoSicht('zurueck'));
+  $('demo-knopf').addEventListener('click', () => {
+    if (!stand.demo) {
+      demoAktion('einschalten', 'Test-Modus an: Die Demo-Klasse steht bei den Klassen.');
+    } else if (confirm('Test-Modus ausschalten? Die Demo-Klasse und die Arbeiten ihrer Kinder in den Apps werden gelöscht. Echte Klassen bleiben unberührt.')) {
+      demoAktion('ausschalten', 'Test-Modus aus. Die Demo-Klasse ist gelöscht.');
+    }
+  });
+
   function klassenZeichnen() {
     const klassen = stand.klassen || [];
+    const echte = klassen.some((k) => !k.demo) || (stand.ich && stand.ich.demo);
     const liste = $('klassen-liste');
     const fokus = document.activeElement && liste.contains(document.activeElement)
       ? document.activeElement.closest('article')?.getAttribute('aria-label') : null;
     liste.replaceChildren(...klassen.map(klasseKarte));
     if (fokus) liste.querySelector(`article[aria-label="${CSS.escape(fokus)}"] button`)?.focus();
     if ($('kinder-dialog').open) kinderZeichnen();
-    $('klassen-hinweis').textContent = klassen.length
+    $('klassen-hinweis').textContent = echte
       ? 'Die Schülerinnen und Schüler tippen auf der Startseite den Klassencode ein und sehen dann die Apps ihrer Klasse.'
       : stand.gibt_klassen
         ? 'Du hast noch keine eigene Klasse. Ohne Klassencode sehen Schülerinnen und Schüler keine Apps.'
@@ -2294,7 +2351,7 @@
   });
 
   $('schuljahr-knopf').addEventListener('click', () => {
-    const klassen = stand.klassen || [];
+    const klassen = (stand.klassen || []).filter((k) => !k.demo);
     $('schuljahr-klassen').replaceChildren(...klassen.map((k) => el('label', { klasse: 'schalter' },
       el('input', { type: 'checkbox', 'data-klasse': k.id }), `${k.name} `,
       el('span', { klasse: 'leise', text: `· ${k.haupt.name}` + (k.kinder && k.kinder.length ? ` · ${k.kinder.length} Kinder` : '') }))));

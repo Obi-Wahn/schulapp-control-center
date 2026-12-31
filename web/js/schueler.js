@@ -67,7 +67,7 @@
       document.title = daten.name;
       $('untertitel').textContent = daten.untertitel || '';
       klasse = daten.klasse;
-      if (klasse) { code = klasse.code; merken(code); }
+      if (klasse) { code = klasse.code; if (!klasse.demo) merken(code); } // Demo-Klasse (Test-Modus) nicht merken
       const fragen = daten.klassen && !klasse;
       $('code-formular').classList.toggle('versteckt', !fragen);
       $('klasse-zeile').classList.toggle('versteckt', !klasse);
