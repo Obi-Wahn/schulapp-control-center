@@ -275,6 +275,13 @@
       seite, knoepfe, zusatz);
   }
 
+  // Jede App hat hier ihr eigenes Zeichen, die Zentrale eine Plakette in der Farbe ihres Themas.
+  function kontoSymbol() {
+    const vorlage = document.createElement('template');
+    vorlage.innerHTML = '<svg class="konto-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"/><path class="figur" d="M12 5.2a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4.8 19.6a7.6 7.6 0 0 1 14.4 0 12 12 0 0 1-14.4 0z"/></svg>';
+    return vorlage.content.firstChild;
+  }
+
   function ichZeichnen() {
     const ich = stand.ich;
     document.body.classList.toggle('lehrkraft', !istAdmin());
@@ -289,7 +296,7 @@
     const admin = !!ich && ich.rolle === 'admin';
     $('ich').classList.toggle('versteckt', !ich);
     $('ich').title = !ich ? '' : admin ? 'Angemeldet als Admin' : `Angemeldet als ${ich.name}, Lehrkraft`;
-    $('ich').replaceChildren(...(!ich ? [] : admin ? ['👤 Admin'] : ['👤 ', el('span', { klasse: 'konto-name', text: ich.name }), ' · Lehrkraft']));
+    $('ich').replaceChildren(...(!ich ? [] : admin ? [kontoSymbol(), 'Admin'] : [kontoSymbol(), el('span', { klasse: 'konto-name', text: ich.name }), ' · Lehrkraft']));
   }
 
   function zeichnen() {
