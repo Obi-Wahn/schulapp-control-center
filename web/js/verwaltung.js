@@ -174,6 +174,7 @@
     if (app.installiert && app.art === 'server' && laeuft) menue.push(eintrag('↻ Neu starten', (a) => aktion(a, 'neustarten')));
     if (app.installiert && app.kann_aktualisieren && !hatNeues) menue.push(eintrag('↻ Aktualisieren', (a) => aktion(a, 'aktualisieren', 'Aktualisieren gestartet …')));
     if (app.installiert && (app.hat_einstellungen && !app.eigene)) menue.push(eintrag('⚙ Einstellungen', oeffneEinstellungen));
+    if (app.anmeldung) menue.push(eintrag('🔑 Anmeldung über die Zentrale', oeffneAnmeldung));
     if (app.art === 'server' && app.installiert) menue.push(eintrag('📄 Protokoll', oeffneProtokoll));
     if (app.eigene && app.zip) menue.push(eintrag('📦 Neue ZIP-Datei hochladen', zipErsetzen));
     if (app.eigene) {
@@ -201,6 +202,16 @@
     }
     if (app.zustand.zustand === 'beendet') {
       zusatz.append(el('div', { klasse: 'meldung fehler', text: `Die App hat sich beendet (Code ${app.zustand.code}). Was passiert ist, steht im Protokoll.` }));
+    }
+    if (app.anmeldung) {
+      const hinweis = !app.anmeldung.erlaubt ? 'Diese App kann Lehrkräfte und Kinder schon angemeldet übernehmen.'
+        : app.anmeldung.will_mehr ? 'Diese App möchte bei der Anmeldung über die Zentrale jetzt mehr Daten.' : '';
+      if (hinweis) {
+        zusatz.append(el('div', { klasse: 'meldung info zeile' }, el('span', { text: hinweis }),
+          knopf(app.anmeldung.erlaubt ? 'Ansehen …' : 'Erlauben …', oeffneAnmeldung)));
+      } else if (app.anmeldung.neustart) {
+        zusatz.append(el('div', { klasse: 'meldung warn', text: 'Die Anmeldung über die Zentrale ist erlaubt, gilt aber erst, wenn die App neu gestartet ist.' }));
+      }
     }
     if (app.auftrag) {
       const a = app.auftrag;
@@ -855,6 +866,48 @@
     } catch (e) { toast(e.message); }
   });
   $('passwort-dialog').addEventListener('close', () => { $('passwort-text').textContent = '••••••'; });
+
+  // ---------- Anmeldung über die Zentrale für selbst ergänzte Apps ----------
+
+  let anmeldungApp = null;
+
+  function anmeldungDaten(u) {
+    const zeilen = [];
+    if (u.lehrkraft) zeilen.push('von Lehrkräften: Name, Kennung und ob Admin, dazu die eigenen Klassen (Admins: alle)');
+    if (u.schueler) zeilen.push('von Kindern: der eigene Name, eine Kennung und die Klasse');
+    if (u.namensliste) zeilen.push('dazu die Namen aller Kinder der Klasse');
+    return zeilen;
+  }
+
+  function oeffneAnmeldung(app) {
+    anmeldungApp = app;
+    const { erlaubt, wunsch } = app.anmeldung;
+    const fragen = !!wunsch && (!erlaubt || app.anmeldung.will_mehr);
+    $('anmeldung-titel').textContent = `Anmeldung über die Zentrale: ${app.name}`;
+    $('anmeldung-text').textContent = fragen
+      ? 'Wer die App aus der Zentrale öffnet, ist dort gleich angemeldet. Dafür bekommt die App beim Öffnen:'
+      : 'Erlaubt. Beim Öffnen aus der Zentrale bekommt die App:';
+    $('anmeldung-liste').replaceChildren(...anmeldungDaten(fragen ? wunsch : erlaubt).map((text) => el('li', { text })));
+    $('anmeldung-erlauben').classList.toggle('versteckt', !fragen);
+    $('anmeldung-zurueck').classList.toggle('versteckt', !erlaubt);
+    $('anmeldung-neustart').classList.toggle('versteckt', !['läuft', 'startet'].includes(app.zustand.zustand));
+    meldungIn('anmeldung-meldung', '');
+    $('anmeldung-dialog').showModal();
+  }
+
+  async function anmeldungSetzen(erlauben) {
+    const knoepfe = [$('anmeldung-erlauben'), $('anmeldung-zurueck')];
+    knoepfe.forEach((k) => { k.disabled = true; });
+    try {
+      await api(`/api/apps/${anmeldungApp.id}/anmeldung`, erlauben ? { erlauben, umfang: anmeldungApp.anmeldung.wunsch } : { erlauben });
+      $('anmeldung-dialog').close();
+      toast(erlauben ? 'Erlaubt. Die App startet neu.' : 'Zurückgenommen. Die App bekommt keine Anmeldungen mehr.');
+    } catch (e) { meldungIn('anmeldung-meldung', e.message, 'fehler'); }
+    knoepfe.forEach((k) => { k.disabled = false; });
+    laden();
+  }
+  $('anmeldung-erlauben').addEventListener('click', () => anmeldungSetzen(true));
+  $('anmeldung-zurueck').addEventListener('click', () => anmeldungSetzen(false));
 
   // ---------- Lehrkraft-PIN einer App (verdeckt bis zum Klick) ----------
 

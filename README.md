@@ -203,6 +203,13 @@ Im **Klassenquiz** (selbst ergänzt „Von GitHub“, sobald seine Fassung das k
 - **Notzugang:** Die PIN (in der Zentrale unter **🔑 Lehrer-PIN**) und der Code vom Beamer gelten weiter.
 - **Nach dem Update:** das Klassenquiz aktualisieren und einmal neu starten, damit es das Geheimnis bekommt.
 
+**Neue Apps** (selbst ergänzt, mit eigenem Server) brauchen dafür keine Änderung an der Zentrale. Kann eine App die Anmeldung, sagt sie das der Zentrale selbst, sobald sie läuft:
+
+- **Erlauben:** Auf ihrer Karte erscheint für Admins **Erlauben …**. Der Dialog zeigt, was die App bekommt: Name und Klassen der Lehrkräfte, Name und Klasse des Kindes, auf Wunsch der App auch die Namen aller Kinder der Klasse. Vorher bekommt sie nichts. Danach startet sie einmal neu.
+- **Zurücknehmen:** im Menü **⋯ Mehr** unter **🔑 Anmeldung über die Zentrale**. Will die App später mehr Daten, fragt die Zentrale neu.
+- **Noch nicht dabei:** Klassen sichern und löschen sowie die Übergabe gelöschter Konten. Was die App dazu gespeichert hat, bleibt dort liegen.
+- **Selbst einbauen:** [Anleitung mit Beispiel-App](docs/anmeldung-fuer-neue-apps.md)
+
 ### Klassen sichern und löschen (Schuljahreswechsel)
 
 - **Klasse sichern:** **⋯ Mehr → 💾 Klasse sichern** an der Klasse. Die ZIP-Datei enthält die Klasse aus der Zentrale (mit Kinderliste, Codes nur als Hash) und ihre Daten aus der NetzWerkstatt und der Zeitstrahl-Werkstatt. Das dürfen alle Lehrkräfte der Klasse.
@@ -334,9 +341,12 @@ zentrale/klassen.py            Klassen mit Klassencode und Lehrkräften
 zentrale/klassensicherung.py   Klassen sichern, löschen und wieder einspielen (mit den Apps)
 zentrale/kinder.py             Kinder einer Klasse, Anmeldekarten und Anmeldung auf der Startseite
 zentrale/einmalschluessel.py   Einmal-Schlüssel: angemeldet in Apps wie die NetzWerkstatt
+zentrale/freigabe.py           Anmeldung für neue Apps: ihre Angaben lesen, Erlaubnis des Admins
 zentrale/sicherung.py          Sicherung und Wiederherstellung als ZIP-Datei
 zentrale/messwerte.py          Zustand des Geräts: Temperatur, Auslastung, Speicher, Laufzeit, Strom
 web/                           Startseite und Verwaltung (HTML, CSS, JavaScript)
+docs/anmeldung-fuer-neue-apps.md  Anleitung: So nimmt eine neue App die Anmeldung an
+docs/beispiel-app/             Kleine Beispiel-App dazu
 tests/                         Tests:  python3 -m unittest -v
 zentrale-einstellungen.json    legt die Zentrale beim ersten Start an (nicht im Repository)
 logs/                          Protokolle der Apps (nicht im Repository)

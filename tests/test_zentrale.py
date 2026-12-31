@@ -1,5 +1,6 @@
 """Tests der Schulapp-Zentrale. Aufruf im Hauptordner:  python3 -m unittest -v"""
 
+import copy
 import http.server
 import io
 import json
@@ -21,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einstellungen, freigabe, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1474,9 +1475,9 @@ class EinmalschluesselTest(unittest.TestCase):
         self.assertNotIn(self.z.schluessel.hauptgeheimnis(), dateien.lesen(os.path.join(self.tmp, "z.json")) or "")
         self.assertIn("zentrale-geheimnis", server.SELBST["geschuetzt"])
         # Beim Start bekommt nur die NetzWerkstatt ihr Geheimnis
-        self.assertEqual(self.z._app_umgebung(self.nw), {"NETZWERKSTATT_ZENTRALE_SCHLUESSEL": g})
+        self.assertEqual(self.z._app_umgebung(self.nw), {"NETZWERKSTATT_ZENTRALE_SCHLUESSEL": g, "ZENTRALE_SCHLUESSEL": g})
         zs = self.z.app("zeitstrahl-werkstatt")
-        self.assertEqual(self.z._app_umgebung(zs), {"ZEITSTRAHL_ZENTRALE_SCHLUESSEL": self.z.schluessel.geheimnis("zeitstrahl-werkstatt")})
+        self.assertEqual(self.z._app_umgebung(zs)["ZEITSTRAHL_ZENTRALE_SCHLUESSEL"], self.z.schluessel.geheimnis("zeitstrahl-werkstatt"))
         self.assertNotEqual(self.z.schluessel.geheimnis("zeitstrahl-werkstatt"), g)
         self.assertEqual(self.z._app_umgebung(self.z.app("scratch-anleitungen")), {})
         self.assertIn("netzwerkstatt-klassen", self.nw["sicherung"]["pfade"])
@@ -1628,6 +1629,121 @@ class EinmalschluesselTest(unittest.TestCase):
         self.assertFalse(s.faehig(self.z.app("zeitstrahl-werkstatt"), port))
 
 
+class FreigabeTest(unittest.TestCase):
+    """Selbst ergänzte Apps nennen ihre Anmeldung selbst, ein Admin erlaubt sie."""
+
+    INFO = {"app": "vokabeln", "zentrale": 1, "zentraleAktiv": False,
+            "anmeldung": {"lehrkraft": "/lehrkraft", "schueler": "/start", "namensliste": False}}
+
+    def test_angaben_pruefen(self):
+        self.assertEqual(freigabe.angaben(self.INFO),
+                         {"app": "vokabeln", "lehrkraft": "/lehrkraft", "schueler": "/start", "namensliste": False})
+
+        def mit(**anmeldung):
+            return freigabe.angaben(dict(self.INFO, anmeldung=anmeldung))
+
+        for pfad in ("lehrkraft", "//fremd.example/", "/\\fremd", "http://fremd.example/", "/a#b", "/a b", "/a\n", 5, "/" + "x" * 300):
+            self.assertIsNone(mit(lehrkraft=pfad), pfad)
+        for info in ({}, [], None, dict(self.INFO, zentrale=0), dict(self.INFO, app="<b>"), dict(self.INFO, app=None),
+                     dict(self.INFO, anmeldung={}), {"app": "NetzWerkstatt", "zentrale": 1, "zentraleAktiv": True}):
+            self.assertIsNone(freigabe.angaben(info), info)
+        # Die Namensliste gibt es nur mit Kindern, und nur bei einem echten „true“
+        self.assertFalse(mit(lehrkraft="/l", namensliste=True)["namensliste"])
+        self.assertFalse(mit(schueler="/", namensliste="false")["namensliste"])
+        self.assertTrue(mit(schueler="/", namensliste=True)["namensliste"])
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.z = server.Zentrale(BASIS, konfig_pfad=os.path.join(self.tmp, "z.json"), suchorte=[])
+        self.admin = self.z.konto.konto(self.z.konto.einrichten("Herr Wagner", "wagner", "geheim12"))
+        self.id = self.z.konfig.eigene_app_speichern({"name": "Vokabeln", "art": "server", "repo": "Beispiel/vokabeln",
+                                                      "befehl": "x", "port": 8700})
+        self.k5a = self.z.klassen.anlegen(self.admin, "5a", [self.id])
+        self.info = copy.deepcopy(self.INFO)
+        # Die App „läuft“ und antwortet mit self.info
+        self.z.zustand = lambda app, ordner: {"zustand": "läuft" if app["id"] == self.id else "fehlt"}
+        self.z.ordner = lambda app: self.tmp
+        self.z.schluessel.info = lambda app, port, warten=True: self.info if app["id"] == self.id else {}
+
+    def stand(self):
+        return self.z.anmeldung_stand(self.z.app(self.id), "läuft")
+
+    def erlauben(self):
+        self.z.anmeldung_setzen(self.id, {"erlauben": True, "umfang": freigabe.umfang(freigabe.angaben(self.info))})
+        self.info["zentraleAktiv"] = True
+
+    def lesen(self, ziel):
+        return schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis(self.id))
+
+    def test_ohne_erlaubnis_nichts(self):
+        self.info["zentraleAktiv"] = True  # auch wenn die App das behauptet
+        app = self.z.app(self.id)
+        self.assertEqual(self.z._app_umgebung(app), {})
+        self.assertIsNone(self.z.mit_schluessel(app))
+        self.assertNotIn("#", self.z.lehrkraft_ziel(self.id, self.admin, "pi.local"))
+        self.assertNotIn("#", self.z.schueler_ziel(self.id, "pi.local", self.k5a["code"], "10.0.0.1"))
+        self.assertEqual((self.stand()["erlaubt"], self.stand()["wunsch"]["schueler"]), (None, True))
+
+    def test_erlauben_und_zuruecknehmen(self):
+        # Nur genau das, was im Dialog stand
+        with self.assertRaises(ValueError):
+            self.z.anmeldung_setzen(self.id, {"erlauben": True, "umfang": {"lehrkraft": True, "schueler": False, "namensliste": False}})
+        self.assertIsNone(self.stand()["erlaubt"])
+        self.erlauben()
+        self.assertEqual(self.z._app_umgebung(self.z.app(self.id)), {"ZENTRALE_SCHLUESSEL": self.z.schluessel.geheimnis(self.id)})
+        ziel = self.z.lehrkraft_ziel(self.id, self.admin, "pi.local")
+        self.assertTrue(ziel.startswith("http://pi.local:8700/lehrkraft#zentrale="), ziel)
+        self.assertEqual((self.lesen(ziel)["app"], self.lesen(ziel)["rolle"]), ("vokabeln", "admin"))
+        ziel = self.z.schueler_ziel(self.id, "pi.local", self.k5a["code"], "10.0.0.1")
+        self.assertTrue(ziel.startswith("http://pi.local:8700/start#zentrale="), ziel)
+        self.assertEqual(self.lesen(ziel)["rolle"], "klasse")
+        self.z.anmeldung_setzen(self.id, {"erlauben": False})
+        self.assertEqual(self.z._app_umgebung(self.z.app(self.id)), {})
+        self.assertNotIn("#", self.z.lehrkraft_ziel(self.id, self.admin, "pi.local"))
+
+    def test_will_mehr(self):
+        """Verlangt die App später die Namensliste, bekommt sie sie erst nach neuer Erlaubnis."""
+        self.erlauben()
+        mia = self.z.kinder.hinzufuegen(self.admin, self.k5a["id"], ["Mia"])[0]
+        token = self.z.kinder.anmelden(self.k5a["code"], mia["id"], mia["pin"], "10.0.0.1")
+        self.info["anmeldung"].update(namensliste=True, schueler="/neu")
+        self.assertTrue(self.stand()["will_mehr"])
+        ziel = self.z.schueler_ziel(self.id, "pi.local", "", "10.0.0.1", token)
+        self.assertIn("/neu#", ziel)  # eine andere Adresse ist kein größerer Umfang
+        self.assertEqual(self.lesen(ziel)["name"], "Mia")
+        self.assertNotIn("kinder", self.lesen(ziel))
+        self.erlauben()
+        self.assertFalse(self.stand()["will_mehr"])
+        self.assertEqual(self.lesen(self.z.schueler_ziel(self.id, "pi.local", "", "10.0.0.1", token))["kinder"],
+                         [{"id": mia["id"], "name": "Mia"}])
+
+    def test_nur_lehrkraefte(self):
+        self.info["anmeldung"] = {"lehrkraft": "/lehrkraft"}
+        self.erlauben()
+        self.assertIn("#zentrale=", self.z.lehrkraft_ziel(self.id, self.admin, "pi.local"))
+        self.info["anmeldung"]["schueler"] = "/start"
+        self.assertNotIn("#", self.z.schueler_ziel(self.id, "pi.local", self.k5a["code"], "10.0.0.1"))
+
+    def test_gilt_nur_fuer_dieses_repository(self):
+        self.erlauben()
+        eintrag = dict(self.z.app(self.id)["eintrag"], name="Vokabeln neu")
+        self.z.konfig.eigene_app_speichern(eintrag)
+        self.assertIsNotNone(self.stand()["erlaubt"])
+        self.z.konfig.eigene_app_speichern(dict(eintrag, repo="fremd/anderes"))
+        self.assertIsNone(self.stand()["erlaubt"])
+        self.assertEqual(self.z._app_umgebung(self.z.app(self.id)), {})
+
+    def test_eingebaute_apps_nicht(self):
+        with self.assertRaises(ValueError):
+            self.z.anmeldung_setzen("netzwerkstatt", {"erlauben": True})
+        quiz = self.z.konfig.eigene_app_speichern({"name": "Quiz", "art": "server", "repo": "Obi-Wahn/klassenquiz",
+                                                   "befehl": "x", "port": 8800})
+        self.assertIsNone(self.z.anmeldung_stand(self.z.app(quiz), "läuft"))
+        with self.assertRaises(ValueError):
+            self.z.anmeldung_setzen(quiz, {"erlauben": False})
+
+
 class ServerTest(unittest.TestCase):
     """Startet die Zentrale wirklich, mit einer kleinen eigenen Server-App."""
 
@@ -1662,6 +1778,75 @@ class ServerTest(unittest.TestCase):
 
     def konto_oeffner(self):
         return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(), urllib.request.ProxyHandler({}))
+
+    def test_beispiel_app_mit_anmeldung(self):
+        """Die Beispiel-App aus docs/ wirklich starten, erlauben und mit Einmal-Schlüssel öffnen."""
+        z = self.zentrale
+        z.prozesse.umgebung_fuer = z._app_umgebung  # setUp hat „prozesse“ ersetzt
+        self.anfrage("/api/einrichten", {"name": "Herr Wagner", "benutzername": "wagner", "passwort": "geheim12"})
+        app_port = freier_port()
+        app_id = json.loads(self.anfrage("/api/eigene-apps", {
+            "art": "server", "name": "Beispiel", "ordner": os.path.join(BASIS, "docs", "beispiel-app"),
+            "port": app_port, "befehl": "python server.py"})[1])["id"]
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/starten", {})[0], 200)
+
+        def karte(bedingung):
+            ende = time.time() + 10
+            while time.time() < ende:
+                apps = json.loads(self.anfrage("/api/verwaltung")[1])["apps"]
+                app = next(a for a in apps if a["id"] == app_id)
+                if bedingung(app):
+                    return app
+                time.sleep(0.1)
+            self.fail(f"Karte nicht wie erwartet: {app}")
+
+        app = karte(lambda a: a.get("anmeldung"))
+        self.assertIsNone(app["anmeldung"]["erlaubt"])
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/anmeldung", {"erlauben": True, "umfang": app["anmeldung"]["wunsch"]})[0], 200)
+        app = karte(lambda a: a["url_admin"] == f"/lehrkraft/{app_id}")
+        self.assertFalse(app["anmeldung"]["neustart"])
+
+        def app_anfrage(pfad, daten=None, cookie=""):
+            req = urllib.request.Request(f"http://127.0.0.1:{app_port}{pfad}", data=json.dumps(daten).encode() if daten else None,
+                                         headers={"Content-Type": "application/json", "Cookie": cookie})
+            try:
+                with self.oeffner.open(req) as antwort:
+                    return antwort.status, antwort.read().decode(), (antwort.headers.get("Set-Cookie") or "").split(";")[0]
+            except urllib.error.HTTPError as fehler:
+                return fehler.code, fehler.read().decode(), ""
+
+        konto = z.konto.konto(json.loads(self.anfrage("/api/konten")[1])["konten"][0]["id"])
+        klasse = z.klassen.anlegen(konto, "5a", [app_id])
+        key = z.lehrkraft_ziel(app_id, konto, "127.0.0.1").split("#zentrale=")[1]
+        status, _, cookie = app_anfrage("/api/zentrale/anmelden", {"key": key})
+        self.assertEqual(status, 200)
+        self.assertIn("Hallo Herr Wagner! Deine Klassen: 5a", app_anfrage("/lehrkraft", cookie=cookie)[1])
+        # Gilt nur einmal, verfälscht gar nicht, und ohne Schlüssel bleibt das Passwort
+        self.assertEqual(app_anfrage("/api/zentrale/anmelden", {"key": key})[0], 403)
+        key = z.lehrkraft_ziel(app_id, konto, "127.0.0.1").split("#zentrale=")[1]
+        self.assertEqual(app_anfrage("/api/zentrale/anmelden", {"key": "A" + key})[0], 403)
+        self.assertEqual(app_anfrage("/api/zentrale/anmelden", {"key": "a.ü"})[0], 403)
+        self.assertIn('type="password"', app_anfrage("/lehrkraft")[1])
+        # Kind anmelden, „Alle abmelden“ in der Zentrale beendet seine Sitzung
+        mia = z.kinder.hinzufuegen(konto, klasse["id"], ["Mia"])[0]
+        token = z.kinder.anmelden(klasse["code"], mia["id"], mia["pin"], "10.0.0.1")
+        key = z.schueler_ziel(app_id, "127.0.0.1", "", "10.0.0.1", token).split("#zentrale=")[1]
+        cookie = app_anfrage("/api/zentrale/anmelden", {"key": key})[2]
+        self.assertIn("Hallo Mia aus der 5a!", app_anfrage("/", cookie=cookie)[1])
+        self.assertNotIn("Deine Klassen", app_anfrage("/lehrkraft", cookie=cookie)[1])
+        self.assertEqual(self.anfrage(f"/api/klassen/{klasse['id']}/kinder-abmelden", {})[0], 200)
+        ende = time.time() + 5
+        while "Mia" in app_anfrage("/", cookie=cookie)[1] and time.time() < ende:
+            time.sleep(0.05)
+        self.assertNotIn("Mia", app_anfrage("/", cookie=cookie)[1])
+        # Zurücknehmen: Die App läuft weiter, aber ohne Zentrale
+        self.assertEqual(self.anfrage(f"/api/apps/{app_id}/anmeldung", {"erlauben": False})[0], 200)
+        app = karte(lambda a: a["zustand"]["zustand"] == "läuft" and (a.get("anmeldung") or {}).get("wunsch"))
+        self.assertIsNone(app["anmeldung"]["erlaubt"])
+        self.assertIs(json.loads(app_anfrage("/api/info")[1])["zentraleAktiv"], False)
+
+        # Lehrkräfte dürfen nichts erlauben
+        self.assertIsNotNone(server.darf({"rolle": "lehrkraft"}, "POST", f"/api/apps/{app_id}/anmeldung"))
 
     def test_konten_und_rechte(self):
         self.assertEqual(self.anfrage("/api/einrichten", {"name": "Herr Wagner", "benutzername": "wagner",

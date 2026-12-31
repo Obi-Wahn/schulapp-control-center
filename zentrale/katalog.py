@@ -75,6 +75,8 @@ def node_hinweis():
 
 # Selbst ergänzte Apps (von GitHub), die die Anmeldung der Zentrale kennen. Erkannt am Repo,
 # ohne Datei im Repo der App. Die Kachel und „Admin-Bereich“ bringen dann Einmal-Schlüssel mit.
+# Neue Apps gehören nicht hierher: Sie nennen ihre Angaben selbst, und ein Admin erlaubt es
+# auf ihrer Karte (siehe freigabe.py). Hier steht nur, was aus der Zeit davor stammt.
 ZENTRALE_ANMELDUNG_NACH_REPO = {
     # Lehrkräfte kommen mit ihrem Konto an, Kinder mit ihrem Namen direkt in die Tafel ihrer
     # Klasse. Wird ein Konto gelöscht, gehen seine Vorlagen und Verläufe an den Admin; läuft die
