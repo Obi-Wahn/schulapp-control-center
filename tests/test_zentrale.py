@@ -3321,6 +3321,19 @@ class KlassenSicherungTest(unittest.TestCase):
                           ("konto-uebergeben", self.mueller["id"], self.admin["id"])])
         self.assertNotIn("offene_uebergaben", self.z.konfig.app_werte(dlb))
 
+    def test_klassenquiz_erkannt(self):
+        """Selbst ergänztes Klassenquiz: Anmeldung über das Repo erkannt, an Konten hängt nichts."""
+        quiz = self.z.konfig.eigene_app_speichern({"name": "Klassenquiz", "art": "server", "quelle": "release",
+                                                   "repo": "https://github.com/Obi-Wahn/klassenquiz",
+                                                   "befehl": "{programm} -port {port}", "port": 8500})
+        app = self.z.app(quiz)
+        self.assertIn("KLASSENQUIZ_ZENTRALE_SCHLUESSEL", self.z._app_umgebung(app))
+        with mock.patch.object(self.z, "mit_schluessel", lambda app: 8500 if app["id"] == quiz else None):
+            ziel = self.z.lehrkraft_ziel(quiz, self.mueller, "zentrale")
+        self.assertTrue(ziel.startswith("http://zentrale:8500/lehrkraft#zentrale="), ziel)
+        klassensicherung.konto_uebergeben(self.z, self.becker["id"], self.admin["id"])
+        self.assertNotIn("offene_uebergaben", self.z.konfig.app_werte(quiz))
+
     def test_konto_geloescht_wettbewerb_laeuft(self):
         """Läuft er, schickt die Zentrale einen Einmal-Schlüssel mit Rolle „konto-uebergeben“."""
         wb = os.path.join(self.tmp, "wb")
