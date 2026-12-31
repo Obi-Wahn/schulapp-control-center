@@ -284,7 +284,12 @@
     $('mein-konto-knopf').classList.toggle('versteckt', demo);
     $('klasse-neu-knopf').classList.toggle('versteckt', demo);
     $('demo-knopf').textContent = stand.demo ? '🧪 Test-Modus ausschalten' : '🧪 Test-Modus einschalten';
-    $('ich').textContent = ich ? `Angemeldet als ${ich.name}${ich.rolle === 'admin' ? ' · Admin' : ' · Lehrkraft'}` : '';
+    // Dieselbe Anzeige haben auch die Apps, wenn sie aus der Zentrale geöffnet werden.
+    // Ein Admin heißt dort nur „Admin“, ohne Namen.
+    const admin = !!ich && ich.rolle === 'admin';
+    $('ich').classList.toggle('versteckt', !ich);
+    $('ich').title = !ich ? '' : admin ? 'Angemeldet als Admin' : `Angemeldet als ${ich.name}, Lehrkraft`;
+    $('ich').replaceChildren(...(!ich ? [] : admin ? ['👤 Admin'] : ['👤 ', el('span', { klasse: 'konto-name', text: ich.name }), ' · Lehrkraft']));
   }
 
   function zeichnen() {
