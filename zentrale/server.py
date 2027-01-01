@@ -183,6 +183,13 @@ class Zentrale:
             freigabe.einsetzen(app["zentrale_anmeldung"], wunsch)
         return port
 
+    def mit_namensliste(self, app, port):
+        """Bekommt die App im Schlüssel eines Kindes die Namen der ganzen Klasse?"""
+        wert = app["zentrale_anmeldung"].get("namensliste")
+        if wert == "auf_wunsch":  # nur, wenn die laufende Fassung unter /api/info danach fragt
+            return bool((freigabe.angaben(self.schluessel.info(app, port)) or {}).get("namensliste"))
+        return bool(wert)
+
     def anmeldung_stand(self, app, zustand):
         """Für die Karte (Admin): Nennt die App eine Anmeldung über die Zentrale, ist sie erlaubt? Sonst None."""
         if not app["eigene"] or app["art"] != "server":
@@ -274,7 +281,7 @@ class Zentrale:
         ziel = [{"id": klasse["id"], "name": klasse["name"]}]
         if klasse.get("kinder"):
             # Manche Apps (Zeitstrahl-Werkstatt) stellen Gruppen aus der Namensliste zusammen
-            kinder = self.kinder.namen(klasse) if app["zentrale_anmeldung"].get("namensliste") else None
+            kinder = self.kinder.namen(klasse) if self.mit_namensliste(app, port) else None
             schluessel = self.schluessel.bilden(app, "kind", sitzung[1]["id"], sitzung[1]["name"], ziel, kinder)
         else:
             schluessel = self.schluessel.bilden(app, "klasse", klassen=ziel)

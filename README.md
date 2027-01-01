@@ -201,7 +201,7 @@ Im **Coding-Wettbewerb** (aktueller Stand):
 In der **DigiLernbühne** (selbst ergänzt „Von GitHub“, sobald ihre Fassung das kann; die Zentrale erkennt sie am Repo):
 
 - **Lehrkräfte:** **🔑 Admin-Bereich** öffnet die Lehrkraft-Seite mit dem eigenen Konto, ohne PIN. Ein Admin der Zentrale wird dort die Verwaltung.
-- **Kinder:** Die Lehrkraft wählt beim Anlegen einer Tafel ihre Klasse. Ein angemeldetes Kind tippt die Kachel an und landet mit seinem Namen direkt in der Tafel seiner Klasse, ohne Raumcode. Die DigiLernbühne speichert von den Kindern weiter nichts.
+- **Kinder:** Die Lehrkraft wählt beim Anlegen einer Tafel ihre Klasse. Ein angemeldetes Kind tippt die Kachel an und landet mit seinem Namen direkt in der Tafel seiner Klasse, ohne Raumcode. Neuere Fassungen bekommen dabei die Namen aller Kinder der Klasse, damit die Lehrkraft sieht, wer noch nicht angemeldet ist. Die DigiLernbühne speichert von den Kindern weiter nichts.
 - **Notzugang:** Die PIN (in der Zentrale unter **🔑 Lehrer-PIN**) gilt weiter. Raumcode und freie Namen gehen wie bisher.
 - **Konto löschen:** Vorlagen und Verläufe gehen an den Admin. Läuft die DigiLernbühne gerade nicht, holt die Zentrale das beim nächsten Start nach.
 - **Nach dem Update:** die DigiLernbühne aktualisieren und einmal neu starten, damit sie das Geheimnis bekommt.

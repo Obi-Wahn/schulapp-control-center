@@ -101,7 +101,7 @@ Klassen sichern, Klassen löschen und die Daten gelöschter Konten übergeben ka
 
 ## Bisherige Apps umstellen
 
-NetzWerkstatt, Zeitstrahl-Werkstatt, Coding-Wettbewerb, DigiLernbühne und Klassenquiz laufen unverändert weiter. Die Zentrale gibt ihnen das Geheimnis unter dem alten Namen und zusätzlich als `ZENTRALE_SCHLUESSEL`. Sie können also ohne Eile auf den gemeinsamen Namen wechseln: erst den neuen lesen, sonst den alten. `anmeldung` in `/api/info` dürfen sie schon nennen; solange sie in der Zentrale fest eingetragen sind, gelten die Angaben dort.
+NetzWerkstatt, Zeitstrahl-Werkstatt, Coding-Wettbewerb, DigiLernbühne und Klassenquiz laufen unverändert weiter. Die Zentrale gibt ihnen das Geheimnis unter dem alten Namen und zusätzlich als `ZENTRALE_SCHLUESSEL`. Sie können also ohne Eile auf den gemeinsamen Namen wechseln: erst den neuen lesen, sonst den alten. `anmeldung` in `/api/info` dürfen sie schon nennen; solange sie in der Zentrale fest eingetragen sind, gelten die Angaben dort. Nur die Namensliste bekommt die DigiLernbühne erst, wenn ihre Fassung dort `"namensliste": true` nennt.
 
 ## Ausprobieren
 
