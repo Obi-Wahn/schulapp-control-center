@@ -3843,6 +3843,28 @@ class KlassenSicherungTest(unittest.TestCase):
                           ("konto-uebergeben", self.mueller["id"], self.admin["id"])])
         self.assertNotIn("offene_uebergaben", self.z.konfig.app_werte(dlb))
 
+    def test_digilernbuehne_namensliste_nur_auf_wunsch(self):
+        """Die Klassenliste geht nur an Fassungen der DigiLernbühne, die danach fragen."""
+        dlb = self.z.konfig.eigene_app_speichern({"name": "DigiLernbühne", "art": "server", "quelle": "release",
+                                                  "repo": "https://github.com/Obi-Wahn/digilernbuehne",
+                                                  "befehl": "{programm} -addr :{port}", "port": 8600})
+        k = self.z.klassen.anlegen(self.mueller, "5b", [dlb])
+        ben, mia = self.z.kinder.hinzufuegen(self.mueller, k["id"], ["Ben", "Mia"])
+        token = self.z.kinder.anmelden(k["code"], mia["id"], mia["pin"], "10.0.0.1")
+        info = {"app": "digilernbuehne", "zentrale": 1, "zentraleAktiv": True}
+        anmeldung = {"lehrkraft": "/lehrkraft", "schueler": "/schueler"}
+        faelle = [({}, False), ({"anmeldung": dict(anmeldung, namensliste=False)}, False),
+                  ({"anmeldung": dict(anmeldung, namensliste=True)}, True)]
+        for mehr, erwartet in faelle:
+            with self.subTest(mehr=mehr), mock.patch.object(self.z, "mit_schluessel", lambda app: 8600), \
+                    mock.patch.object(self.z, "sichtbar", lambda app: True), \
+                    mock.patch.object(self.z.schluessel, "info", lambda app, port, warten=True: dict(info, **mehr)):
+                ziel = self.z.schueler_ziel(dlb, "pi.local", "", "10.0.0.1", token)
+            self.assertTrue(ziel.startswith("http://pi.local:8600/schueler#zentrale="))
+            inhalt = schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis(dlb))
+            self.assertEqual(inhalt["name"], "Mia")
+            self.assertEqual(inhalt.get("kinder"), [{"id": ben["id"], "name": "Ben"}, {"id": mia["id"], "name": "Mia"}] if erwartet else None)
+
     def test_klassenquiz_erkannt(self):
         """Selbst ergänztes Klassenquiz: Anmeldung über das Repo erkannt, an Konten hängt nichts."""
         quiz = self.z.konfig.eigene_app_speichern({"name": "Klassenquiz", "art": "server", "quelle": "release",

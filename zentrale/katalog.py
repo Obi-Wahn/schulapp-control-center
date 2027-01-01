@@ -80,10 +80,11 @@ def node_hinweis():
 ZENTRALE_ANMELDUNG_NACH_REPO = {
     # Lehrkräfte kommen mit ihrem Konto an, Kinder mit ihrem Namen direkt in die Tafel ihrer
     # Klasse. Wird ein Konto gelöscht, gehen seine Vorlagen und Verläufe an den Admin; läuft die
-    # DigiLernbühne gerade nicht, holt die Zentrale das nach.
+    # DigiLernbühne gerade nicht, holt die Zentrale das nach. Die Klassenliste („Wer fehlt noch?“)
+    # bekommt sie nur, wenn ihre Fassung danach fragt: Ältere nehmen so lange Schlüssel nicht an.
     "obi-wahn/digilernbuehne": {"app": "digilernbuehne", "umgebung": "DIGILERNBUEHNE_ZENTRALE_SCHLUESSEL",
                                 "lehrkraft": "/lehrkraft", "schueler": "/schueler",
-                                "konten_nachholen": True},
+                                "namensliste": "auf_wunsch", "konten_nachholen": True},
     # Lehrkräfte kommen ohne PIN hinein. Spielt ihre Klasse, sind Kinder ohne Code dabei. Das Quiz
     # speichert nichts zu Konten, Klassen oder Kindern.
     "obi-wahn/klassenquiz": {"app": "klassenquiz", "umgebung": "KLASSENQUIZ_ZENTRALE_SCHLUESSEL",
