@@ -26,6 +26,7 @@ import os
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from . import dateien
@@ -34,6 +35,7 @@ DATEI = "zentrale-geheimnis"
 GUELTIG = 60          # Sekunden
 VERSION = 1
 INFO_PRUEFEN = 20     # Sekunden, so lange gilt eine Antwort von /api/info
+LISTEN_WARTEN = 2     # Sekunden, so lange wartet die Lehrkraft höchstens auf die Klassenlisten
 
 
 class Einmalschluessel:
@@ -137,17 +139,38 @@ class Einmalschluessel:
         """„Alle abmelden“ an die App weitergeben (im Hintergrund, Fehler egal)."""
         schluessel = self.bilden(app, "abmelden", klassen=klassen)
         pfad = app["zentrale_anmeldung"].get("abmelden", "/api/zentrale/abmelden")
+        threading.Thread(target=_senden, args=(port, pfad, schluessel), daemon=True).start()
+
+    def listen_schicken(self, app, port, listen):
+        """Klassenlisten vorab an die App, je Klasse ein Schlüssel: [(Klasse, Kinder), …].
+
+        Kommt in LISTEN_WARTEN Sekunden keine Antwort, geht es ohne weiter. Fehler sind egal: Die
+        Liste kommt dann wie bisher mit dem ersten Kind."""
+        pfad = app["zentrale_anmeldung"]["namensliste_vorab"]
+        ende = time.monotonic() + LISTEN_WARTEN
 
         def senden():
-            daten = json.dumps({"key": schluessel}).encode()
-            anfrage = urllib.request.Request(f"http://127.0.0.1:{port}{pfad}", data=daten, method="POST",
-                                             headers={"Content-Type": "application/json"})
-            try:
-                urllib.request.urlopen(anfrage, timeout=5).close()
-            except OSError:
-                pass
+            for klasse, kinder in listen:
+                rest = ende - time.monotonic()
+                if rest <= 0 or not _senden(port, pfad, self.bilden(app, "klassenliste", klassen=[klasse], kinder=kinder), rest):
+                    return
 
-        threading.Thread(target=senden, daemon=True).start()
+        faden = threading.Thread(target=senden, daemon=True)
+        faden.start()
+        faden.join(LISTEN_WARTEN)
+
+
+def _senden(port, pfad, schluessel, warten=5):
+    """Ein Schlüssel an die App auf diesem Rechner. False: keine Antwort, weitere lohnen nicht."""
+    anfrage = urllib.request.Request(f"http://127.0.0.1:{port}{pfad}", data=json.dumps({"key": schluessel}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(anfrage, timeout=warten).close()
+    except urllib.error.HTTPError as fehler:
+        fehler.close()  # nur dieser Schlüssel wurde abgelehnt
+    except (OSError, http.client.HTTPException):
+        return False
+    return True
 
 
 def _b64(daten):

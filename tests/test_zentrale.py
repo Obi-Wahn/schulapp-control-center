@@ -22,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from zentrale import aktualisieren, dateien, einstellungen, freigabe, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, pi_wlan, wlan, zip_apps  # noqa: E402
+from zentrale import aktualisieren, dateien, einmalschluessel, einstellungen, freigabe, katalog, kinder as kinder_modul, klassen as klassen_modul, klassensicherung, konfig, konto, messwerte, netz, pin as pin_modul, programme, prozesse, server, sicherung, system, systemupdate, pi_systemupdate, pi_wlan, wlan, zip_apps  # noqa: E402
 import sqlite3  # noqa: E402
 
 BASIS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3864,6 +3864,68 @@ class KlassenSicherungTest(unittest.TestCase):
             inhalt = schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis(dlb))
             self.assertEqual(inhalt["name"], "Mia")
             self.assertEqual(inhalt.get("kinder"), [{"id": ben["id"], "name": "Ben"}, {"id": mia["id"], "name": "Mia"}] if erwartet else None)
+
+    def test_digilernbuehne_listen_vorab(self):
+        """Öffnet eine Lehrkraft die DigiLernbühne, schickt die Zentrale vorher die Listen ihrer Klassen."""
+        dlb = self.z.konfig.eigene_app_speichern({"name": "DigiLernbühne", "art": "server", "quelle": "release",
+                                                  "repo": "https://github.com/Obi-Wahn/digilernbuehne",
+                                                  "befehl": "{programm} -addr :{port}", "port": 8600})
+        k = self.z.klassen.anlegen(self.mueller, "5b", [dlb])
+        ben, mia = self.z.kinder.hinzufuegen(self.mueller, k["id"], ["Ben", "Mia"])
+        self.z.klassen.anlegen(self.mueller, "ohne Kinder", [dlb])
+        fremd = self.z.klassen.anlegen(self.becker, "6c", [dlb])
+        self.z.kinder.hinzufuegen(self.becker, fremd["id"], ["Tom"])
+        empfangen, verhalten = [], {"status": 200, "warten": 0}
+
+        class App(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                daten = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                time.sleep(verhalten["warten"])
+                empfangen.append((self.path, daten["key"]))
+                self.send_response(verhalten["status"])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), App)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+
+        def oeffnen(vorab=True):
+            empfangen.clear()
+            info = {"app": "digilernbuehne", "zentrale": 1, "zentraleAktiv": True, "anmeldung": {"namenslisteVorab": vorab}}
+            with mock.patch.object(self.z, "mit_schluessel", lambda app: port), \
+                    mock.patch.object(self.z.schluessel, "info", lambda app, port, warten=True: info):
+                ziel = self.z.lehrkraft_ziel(dlb, self.mueller, "pi.local")
+            self.assertTrue(ziel.startswith(f"http://pi.local:{port}/lehrkraft#zentrale="))
+            self.assertNotIn("kinder", schluessel_lesen(ziel.split("#zentrale=")[1], self.z.schluessel.geheimnis(dlb)))
+
+        oeffnen()
+        # Je eigener Klasse mit Kindern eine Liste, keine fremde und keine leere
+        self.assertEqual({p for p, _ in empfangen}, {"/api/zentrale/klassenliste"})
+        inhalte = [schluessel_lesen(key, self.z.schluessel.geheimnis(dlb)) for _, key in empfangen]
+        self.assertEqual({i["rolle"] for i in inhalte}, {"klassenliste"})
+        listen = {i["klassen"][0]["id"]: i["kinder"] for i in inhalte}
+        self.assertEqual(set(listen), {x["id"] for x in self.z.klassen.fuer(self.mueller) if x.get("kinder")})
+        self.assertNotIn(fremd["id"], listen)
+        self.assertEqual(listen[k["id"]], [{"id": ben["id"], "name": "Ben"}, {"id": mia["id"], "name": "Mia"}])
+        # Ältere Fassungen fragen nicht danach
+        for alt in (False, None, "ja"):
+            oeffnen(alt)
+            self.assertEqual(empfangen, [])
+        # Abgelehnt oder zu langsam: Die Lehrkraft kommt trotzdem hinein
+        verhalten["status"] = 403
+        oeffnen()
+        self.assertEqual(len(empfangen), len(listen))
+        verhalten["warten"] = 0.6
+        with mock.patch.object(einmalschluessel, "LISTEN_WARTEN", 0.1):
+            start = time.monotonic()
+            oeffnen()
+            self.assertLess(time.monotonic() - start, 0.5)
 
     def test_klassenquiz_erkannt(self):
         """Selbst ergänztes Klassenquiz: Anmeldung über das Repo erkannt, an Konten hängt nichts."""
