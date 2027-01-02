@@ -247,8 +247,22 @@ class Zentrale:
         if self.konfig.app_werte(app_id).get("offene_uebergaben"):
             threading.Thread(target=klassensicherung.uebergaben_nachholen, args=(self, app), daemon=True).start()
         rolle = "admin" if konto["rolle"] == ADMIN else "lehrkraft"
-        schluessel = self.schluessel.bilden(app, rolle, konto["id"], konto["name"], self.klassen.fuer(konto))
+        klassen = self.klassen.fuer(konto)
+        self.listen_vorab(app, port, klassen)
+        schluessel = self.schluessel.bilden(app, rolle, konto["id"], konto["name"], klassen)
         return f"http://{host}:{port}{app['zentrale_anmeldung']['lehrkraft']}#zentrale={schluessel}"
+
+    def listen_vorab(self, app, port, klassen):
+        """Schickt der App die Kinder dieser Klassen, damit die Lehrkraft die Stunde vorbereiten kann,
+        bevor ein Kind angemeldet ist. Nur, wenn die laufende Fassung unter /api/info danach fragt."""
+        if not app["zentrale_anmeldung"].get("namensliste_vorab"):
+            return
+        anmeldung = self.schluessel.info(app, port).get("anmeldung")
+        if not isinstance(anmeldung, dict) or anmeldung.get("namenslisteVorab") is not True:
+            return
+        listen = [(k, self.kinder.namen(k)) for k in klassen if k.get("kinder")]
+        if listen:
+            self.schluessel.listen_schicken(app, port, listen)
 
     def mit_klassen(self, code, kind_token):
         """Fragt die Startseite nach Klassen? Ja, sobald es echte Klassen gibt. Die Demo-Klasse allein
